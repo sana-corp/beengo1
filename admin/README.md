@@ -81,6 +81,17 @@ cd /var/www/beengo && git pull && systemctl restart beengo-admin
 tar czf ~/beengo-articles-$(date +%F).tar.gz -C /var/lib/beengo-admin .
 ```
 
+## Проверить ChatGPT и Telegram
+
+В админке: кнопка «Проверить» в панели ChatGPT. Под заголовком «ChatGPT» видно
+«Подключён · модель» или причину ошибки.
+
+С сервера (делает настоящий короткий запрос к ChatGPT и проверяет права бота в канале):
+
+```bash
+set -a; . /etc/beengo-admin.env; set +a; node /var/www/beengo/admin/server.js --check
+```
+
 ## Если что-то не работает
 
 ```bash

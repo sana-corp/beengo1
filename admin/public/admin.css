@@ -154,7 +154,12 @@ h1{font-size:26px;color:var(--navy);letter-spacing:-.01em}
 .ai-head{display:flex;align-items:center;gap:10px;padding:18px 16px;border-bottom:1px solid var(--line)}
 .ai-head b{display:block;color:var(--navy)}
 .ai-head small{display:block;color:var(--muted);font-size:12px}
-.ai-head .link{margin-left:auto;font-size:12px;color:var(--muted)}
+.ai-tools{margin-left:auto;display:flex;gap:10px}
+.ai-head .link{font-size:12px;color:var(--muted)}
+.ai-head .link:hover{color:var(--blue)}
+.ai-status.ok{color:var(--green)!important}
+.ai-status.ok::before{content:"● "}
+.ai-status.bad{color:var(--red)!important}
 .ai-logo{width:34px;height:34px;border-radius:50%;background:#10a37f;color:#fff;display:grid;place-items:center}
 .ai-msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
 .msg{border-radius:14px;padding:10px 12px;font-size:13px;max-width:100%;word-break:break-word}

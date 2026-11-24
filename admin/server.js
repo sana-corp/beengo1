@@ -41,7 +41,7 @@ const TG_CHAT = env.TELEGRAM_CHAT_ID || '';
 const COOKIE_SECURE = env.COOKIE_SECURE !== '0';
 const CATS = ['admission', 'programs', 'docs', 'life', 'grants'];
 
-if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 8) {
+if ((!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 8) && !process.argv.includes('--check')) {
   console.error('Укажите ADMIN_PASSWORD (не короче 8 символов) в файле настроек.');
   process.exit(1);
 }
@@ -245,12 +245,33 @@ function uniqueId(base) {
 }
 
 // ---------- ChatGPT
-async function openai(pathname, body) {
-  const r = await fetch(OPENAI_BASE + '/' + pathname, {
-    method: 'POST', headers: { Authorization: 'Bearer ' + OPENAI_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
+// Понятные сообщения вместо технических ошибок OpenAI
+function openaiError(status, j, model) {
+  const e = (j && j.error) || {}, code = e.code || '', type = e.type || '', msg = e.message || '';
+  if (status === 401) return 'Ключ OpenAI неверный или отозван. Проверьте OPENAI_API_KEY в настройках сервера.';
+  if (code === 'insufficient_quota' || type === 'insufficient_quota') return 'На аккаунте OpenAI закончились деньги или не подключена оплата (platform.openai.com → Billing).';
+  if (status === 429) return 'OpenAI просит подождать: слишком много запросов. Повторите через минуту.';
+  if (code === 'unsupported_country_region_territory' || /country|region|territory/i.test(msg)) return 'OpenAI не работает из страны, где находится сервер. Нужен сервер в другой стране или прокси.';
+  if (status === 404 || code === 'model_not_found') { const img = model === OPENAI_IMAGE_MODEL && model !== OPENAI_MODEL; return `Модель «${model}» недоступна для этого ключа. Укажите другую в ${img ? 'OPENAI_IMAGE_MODEL (например, ' + (model === 'dall-e-3' ? 'gpt-image-1' : 'dall-e-3') + ')' : 'OPENAI_MODEL (например, ' + (model === 'gpt-4o-mini' ? 'gpt-4.1-mini' : 'gpt-4o-mini') + ')'}.`; }
+  if (code === 'content_policy_violation' || /safety|policy/i.test(msg)) return 'OpenAI отклонил запрос по правилам безопасности. Переформулируйте тему.';
+  if (status === 403 && /verif/i.test(msg)) return 'Для этой модели OpenAI требует подтвердить организацию (platform.openai.com → Settings → Organization). Или выберите другую модель.';
+  return 'OpenAI: ' + (msg || ('ошибка ' + status));
+}
+async function openai(pathname, body, opts = {}) {
+  let r;
+  try {
+    r = await fetch(OPENAI_BASE + '/' + pathname, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer ' + OPENAI_KEY, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(opts.timeout || 180000),
+    });
+  } catch (e) {
+    const t = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+    throw Object.assign(new Error(t ? 'OpenAI не ответил вовремя. Попробуйте ещё раз или попросите текст покороче.' : 'Сервер не может связаться с OpenAI (api.openai.com). Проверьте интернет на сервере.'), { code: 502 });
+  }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error((j.error && j.error.message) || ('OpenAI: ошибка ' + r.status)), { code: 502 });
+  if (!r.ok) throw Object.assign(new Error(openaiError(r.status, j, opts.model || (body && body.model) || OPENAI_MODEL)), { code: 502 });
   return j;
 }
 const SYSTEM = `Ты — редактор блога Beengo Study, компании, которая помогает абитуриентам из СНГ поступить в университеты Китая.
@@ -258,17 +279,61 @@ const SYSTEM = `Ты — редактор блога Beengo Study, компан�
 Когда просят текст статьи, отвечай готовым HTML только с тегами <h2>, <h3>, <p>, <ul>, <ol>, <li>, <strong>, <em>, <a>, без <html>, <body>, без markdown и без пояснений до и после.`;
 
 // ---------- Telegram
+function tgError(j, status) {
+  const d = (j && j.description) || '';
+  if (status === 401 || /unauthorized/i.test(d)) return 'Telegram: неверный токен бота (TELEGRAM_BOT_TOKEN).';
+  if (/chat not found/i.test(d)) return 'Telegram: канал не найден. Проверьте TELEGRAM_CHAT_ID (например, @имя_канала) и что бот добавлен в канал.';
+  if (/not enough rights|have no rights|need administrator|not a member|kicked/i.test(d)) return 'Telegram: бот должен быть администратором канала с правом публиковать сообщения.';
+  if (/wrong file identifier|failed to get http url content|wrong type of the web page/i.test(d)) return 'Telegram не смог скачать обложку с сайта. Проверьте, что сайт открывается по SITE_URL.';
+  return 'Telegram: ' + (d || ('ошибка ' + status));
+}
+async function tg(method, body) {
+  let r;
+  try {
+    r = await fetch(`${TG_BASE}/bot${TG_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(30000) });
+  } catch { throw Object.assign(new Error('Сервер не может связаться с Telegram (api.telegram.org).'), { code: 502 }); }
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) throw Object.assign(new Error(tgError(j, r.status)), { code: 502 });
+  return j.result;
+}
 async function postTelegram(a) {
   const url = SITE_URL + '/article.html#' + a.id;
   const t = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const text = `<b>${t(a.ru.title)}</b>\n\n${t(a.ru.lead)}\n\n<a href="${t(url)}">Читать статью</a>`;
-  const api = m => `${TG_BASE}/bot${TG_TOKEN}/${m}`;
-  const body = a.cover ? { chat_id: TG_CHAT, photo: SITE_URL + a.cover, caption: text.slice(0, 1024), parse_mode: 'HTML' }
-    : { chat_id: TG_CHAT, text, parse_mode: 'HTML' };
-  const r = await fetch(api(a.cover ? 'sendPhoto' : 'sendMessage'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!j.ok) throw new Error('Telegram: ' + (j.description || r.status));
-  return j.result && j.result.message_id;
+  let res;
+  if (a.cover) {
+    try { res = await tg('sendPhoto', { chat_id: TG_CHAT, photo: SITE_URL + a.cover, caption: text.slice(0, 1024), parse_mode: 'HTML' }); }
+    catch (e) { if (!/обложку/.test(e.message)) throw e; res = null; }   // не скачалась обложка — отправим без неё
+  }
+  if (!res) res = await tg('sendMessage', { chat_id: TG_CHAT, text, parse_mode: 'HTML' });
+  return res && res.message_id;
+}
+
+// ---------- проверка подключений (кнопка в админке и команда --check)
+async function checkConnections(full) {
+  const out = { ai: { on: !!OPENAI_KEY, model: OPENAI_MODEL, imageModel: OPENAI_IMAGE_MODEL }, telegram: { on: !!(TG_TOKEN && TG_CHAT), chat: TG_CHAT } };
+  if (OPENAI_KEY) {
+    try {
+      await openai('models/' + encodeURIComponent(OPENAI_MODEL), null, { timeout: 20000, model: OPENAI_MODEL });
+      if (full) {
+        const j = await openai('chat/completions', { model: OPENAI_MODEL, messages: [{ role: 'user', content: 'Ответь одним словом: работает' }] }, { timeout: 60000 });
+        out.ai.sample = ((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim().slice(0, 60);
+      }
+      out.ai.ok = true;
+    } catch (e) { out.ai.ok = false; out.ai.error = e.message; }
+    try { await openai('models/' + encodeURIComponent(OPENAI_IMAGE_MODEL), null, { timeout: 20000, model: OPENAI_IMAGE_MODEL }); out.ai.imageOk = true; }
+    catch (e) { out.ai.imageOk = false; out.ai.imageError = e.message; }
+  }
+  if (TG_TOKEN && TG_CHAT) {
+    try {
+      const me = await tg('getMe'); out.telegram.bot = '@' + me.username;
+      const chat = await tg('getChat', { chat_id: TG_CHAT }); out.telegram.title = chat.title || chat.username || String(chat.id);
+      const m = await tg('getChatMember', { chat_id: TG_CHAT, user_id: me.id });
+      if (!(m.status === 'creator' || (m.status === 'administrator' && m.can_post_messages !== false))) throw new Error('Telegram: бот не администратор канала «' + out.telegram.title + '» или не может публиковать сообщения.');
+      out.telegram.ok = true;
+    } catch (e) { out.telegram.ok = false; out.telegram.error = e.message; }
+  }
+  return out;
 }
 
 // ---------- маршруты API
@@ -292,6 +357,7 @@ async function api(req, res, url) {
   if (m !== 'GET' && req.headers['x-beengo'] !== '1') return send(res, 403, { error: 'Запрос отклонён' });
 
   if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!OPENAI_KEY, aiImage: !!OPENAI_KEY, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS });
+  if (p === '/api/status' && m === 'GET') return send(res, 200, await checkConnections(false));
   if (p === '/api/articles' && m === 'GET') {
     return send(res, 200, { articles: store.articles.map(a => ({ id: a.id, cat: a.cat, status: a.status, featured: a.featured, date: a.date, updated: a.updated, cover: a.cover, title: a.ru.title, en: !!(a.en && a.en.title) })).sort((x, y) => (y.updated || '').localeCompare(x.updated || '')) });
   }
@@ -341,7 +407,9 @@ async function api(req, res, url) {
     const ctx = b.article ? `Текущая статья (язык: ${b.lang === 'en' ? 'английский' : 'русский'}).\nЗаголовок: ${plain(b.article.title, 200)}\nОписание: ${plain(b.article.lead, 400)}\nТекст (HTML):\n${String(b.article.html || '').slice(0, 30000)}` : '';
     const msgs = [{ role: 'system', content: SYSTEM + (ctx ? '\n\n' + ctx : '') }]
       .concat((b.messages || []).slice(-12).map(x => ({ role: x.role === 'assistant' ? 'assistant' : 'user', content: String(x.content || '').slice(0, 20000) })));
-    const j = await openai('chat/completions', { model: OPENAI_MODEL, messages: msgs });
+    const req2 = { model: OPENAI_MODEL, messages: msgs };
+    if (b.json) req2.response_format = { type: 'json_object' };
+    const j = await openai('chat/completions', req2);
     return send(res, 200, { reply: (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '').trim() });
   }
   if (p === '/api/ai/image' && m === 'POST') {
@@ -382,4 +450,18 @@ const server = http.createServer(async (req, res) => {
     send(res, e.code >= 400 && e.code < 600 ? e.code : 500, { error: e.message || 'Ошибка сервера' });
   }
 });
-initStore().then(() => server.listen(PORT, HOST, () => console.log(`Админка Beengo: http://${HOST}:${PORT}/admin/  (данные: ${DATA_DIR})`)));
+if (process.argv.includes('--check')) {
+  // node admin/server.js --check — проверка ChatGPT и Telegram из консоли сервера
+  checkConnections(true).then(r => {
+    const L = (ok, t) => console.log((ok ? '  ✓ ' : '  ✗ ') + t);
+    console.log('ChatGPT (текст), модель ' + r.ai.model + ':');
+    if (!r.ai.on) L(false, 'не подключён: пустой OPENAI_API_KEY'); else if (r.ai.ok) L(true, 'работает, ответ: «' + r.ai.sample + '»'); else L(false, r.ai.error);
+    console.log('ChatGPT (обложки), модель ' + r.ai.imageModel + ':');
+    if (!r.ai.on) L(false, 'не подключён'); else if (r.ai.imageOk) L(true, 'модель доступна'); else L(false, r.ai.imageError);
+    console.log('Telegram:');
+    if (!r.telegram.on) L(false, 'не подключён: пустой TELEGRAM_BOT_TOKEN или TELEGRAM_CHAT_ID'); else if (r.telegram.ok) L(true, `бот ${r.telegram.bot} может публиковать в «${r.telegram.title}»`); else L(false, r.telegram.error);
+    process.exit(0);
+  });
+} else {
+  initStore().then(() => server.listen(PORT, HOST, () => console.log(`Админка Beengo: http://${HOST}:${PORT}/admin/  (данные: ${DATA_DIR})`)));
+}

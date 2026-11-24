@@ -187,9 +187,7 @@ function fillEditor() {
   $('#fTitle').placeholder = lang === 'en' ? 'e.g. How to choose a study program in China' : 'Например: Как выбрать программу обучения в Китае';
   $('#fLead').placeholder = lang === 'en' ? '1–2 sentences: what the article is about' : '1–2 предложения: о чём статья и чем она поможет';
   $('#fFeatured').checked = !!cur.featured;
-  const tgOk = ME && ME.telegram; $('#fTelegram').disabled = !tgOk; $('#tgRow').classList.toggle('off', !tgOk);
-  $('#fTelegram').checked = false;
-  $('#tgHint').textContent = !tgOk ? 'Не подключено: нужен бот и канал в настройках сервера' : (cur.telegram ? `Уже отправлено ${fmtDate(cur.telegram.sentAt)} — отметьте, чтобы отправить ещё раз` : 'Отправить пост со ссылкой в канал при публикации');
+  $('#fTelegram').checked = false; fillTg();
   setCover(cur.cover);
   const pub = cur.status === 'published';
   $('#edTitle').textContent = cur.id ? (cur.ru.title || 'Без заголовка') : 'Новая статья';
@@ -200,6 +198,11 @@ function fillEditor() {
   $('#btnPublish').lastChild.textContent = pub ? 'Сохранить изменения' : 'Опубликовать';
   document.title = (cur.id ? cur.ru.title || 'Статья' : 'Новая статья') + ' — админ-панель';
   leadCount(); words(); renderCard();
+}
+function fillTg() {
+  const tgOk = ME && ME.telegram; $('#fTelegram').disabled = !tgOk; $('#tgRow').classList.toggle('off', !tgOk);
+  $('#tgHint').textContent = !tgOk ? (ME.tgError || 'Не подключено: нужен бот и канал в настройках сервера')
+    : (cur.telegram ? `Уже отправлено ${fmtDate(cur.telegram.sentAt)} — отметьте, чтобы отправить ещё раз` : `Отправить пост со ссылкой в «${ME.tgTitle || 'канал'}» при публикации`);
 }
 function collect() {
   const L = cur[lang];
@@ -334,11 +337,27 @@ addEventListener('keydown', e => {
 
 // ---------- помощник ChatGPT
 let chat = [];
+let STATUS = null;
 function aiInit() {
   $('#ai').classList.toggle('off', !ME.ai);
   chat = []; $('#aiMsgs').innerHTML = '';
   if (!ME.ai) addMsg('sys', 'Помощник не подключён. Чтобы он заработал, добавьте ключ OpenAI в файл настроек на сервере (OPENAI_API_KEY) и перезапустите админку.');
   else addMsg('bot', 'Привет! Я помогу подготовить статью: напишу черновик по теме, улучшу текст, придумаю заголовок или переведу на английский. Выберите действие ниже или напишите свою просьбу.');
+  checkStatus();
+}
+// проверка подключений: ChatGPT и Telegram
+async function checkStatus(manual) {
+  const el = $('#aiStatus'); el.className = 'ai-status'; el.textContent = 'Проверяем подключение…';
+  try { STATUS = await api('GET', '/api/status'); } catch (e) { el.className = 'ai-status bad'; el.textContent = e.message; return; }
+  const a = STATUS.ai;
+  if (!a.on) { el.className = 'ai-status bad'; el.textContent = 'Не подключён'; }
+  else if (a.ok) { el.className = 'ai-status ok'; el.textContent = 'Подключён · ' + a.model; }
+  else { el.className = 'ai-status bad'; el.textContent = 'Ошибка подключения'; addMsg('err', a.error); }
+  $('#ai').classList.toggle('off', !a.on || a.ok === false);
+  if (a.on && a.ok && manual) toast('ChatGPT работает', 'ok');
+  const t = STATUS.telegram;
+  if (t.on && t.ok === false) { ME.telegram = false; ME.tgError = t.error; if (!$('#viewEdit').hidden && cur) fillTg(); if (manual) toast(t.error, 'err'); }
+  if (t.on && t.ok) { ME.telegram = true; ME.tgError = ''; ME.tgTitle = t.title; if (!$('#viewEdit').hidden && cur) fillTg(); if (manual) toast('Telegram: бот может публиковать в «' + t.title + '»', 'ok'); }
 }
 function addMsg(kind, text, opts = {}) {
   const d = document.createElement('div'); d.className = 'msg ' + kind;
@@ -359,7 +378,7 @@ async function aiSend(prompt, kind, shown) {
   chat.push({ role: 'user', content: prompt });
   const wait = addMsg('bot typing', 'Печатает…');
   try {
-    const j = await api('POST', '/api/ai/chat', { messages: chat, article: articleCtx(), lang });
+    const j = await api('POST', '/api/ai/chat', { messages: chat, article: articleCtx(), lang, json: kind === 'meta' || kind === 'translate' });
     wait.remove(); const reply = j.reply || ''; chat.push({ role: 'assistant', content: reply });
     showReply(reply, kind);
   } catch (e) { wait.remove(); addMsg('err', e.message); chat.pop(); }
@@ -378,7 +397,8 @@ function showReply(reply, kind) {
   }
   const isHtml = /<(p|h2|h3|ul|ol)\b/i.test(reply);
   const html = isHtml ? cleanHtml(reply.replace(/^```(html)?|```$/gim, '')) : textFromMarkdownish(reply);
-  const long = /<(h2|p)\b/i.test(html) && reply.length > 160;
+  // кнопки вставки — для любого текста статьи (абзацы, разделы, списки); короткие реплики в диалоге без них
+  const long = /<(h2|h3|ul|ol)\b/i.test(html) || (/<p\b/i.test(html) && (kind !== 'chat' || reply.length > 160));
   addMsg('bot', '', {
     html, actions: long ? [
       ['Вставить в редактор', () => { $('#rte').focus(); document.execCommand('insertHTML', false, html); words(); dirty(); toast('Текст добавлен', 'ok'); }],
@@ -412,5 +432,6 @@ $('#aiQuick').addEventListener('click', async e => {
 $('#aiForm').addEventListener('submit', e => { e.preventDefault(); const t = $('#aiInput').value.trim(); if (!t) return; $('#aiInput').value = ''; aiSend(t, 'chat'); });
 $('#aiInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#aiForm').requestSubmit(); } });
 $('#aiClear').onclick = () => aiInit();
+$('#aiCheck').onclick = () => checkStatus(true);
 
 boot();
