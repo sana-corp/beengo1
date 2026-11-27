@@ -8,6 +8,7 @@
    • /api/...           — сохранение статей, загрузка картинок, ИИ, Telegram (только после входа)
    • /data/articles.json — опубликованные статьи для сайта (публично)
    • /data/site-texts.js — правки текстов главной, дата приёма, телефон и ссылки (публично)
+   • /api/lead           — приём заявок с форм сайта (публично, с защитой от спама)
    • /uploads/...       — обложки и картинки статей (публично)
 
   Настройки — переменные окружения (см. admin/.env.example).
@@ -30,6 +31,8 @@ const PUBLIC_DIR = path.join(DATA_DIR, 'public');
 const UPLOAD_DIR = path.join(PUBLIC_DIR, 'uploads');
 const STORE = path.join(DATA_DIR, 'store.json');
 const TEXTS_FILE = path.join(DATA_DIR, 'texts.json');
+const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const SITE_URL = (env.SITE_URL || 'https://beengoclient.com').replace(/\/+$/, '');
 const ADMIN_USER = env.ADMIN_USER || 'admin';
 const ADMIN_PASSWORD = env.ADMIN_PASSWORD || '';
@@ -199,14 +202,16 @@ function seedFromSite() {
 // ru/en: { исходный текст: новый текст }, settings: дата приёма, телефон, ссылки, history: журнал правок
 let texts = { ru: {}, en: {}, settings: {}, history: [] };
 let textsJs = '', textsTag = '';
-const SITE_DEFAULTS = { deadline: '', phone: '+86 130 7304 4160', instagramRu: 'https://www.instagram.com/beengo.study', instagramEn: 'https://www.instagram.com/beengo.china', telegram: 'https://t.me/+8613073044160' };
-const SETTING_NAMES = { deadline: 'Дата окончания приёма', phone: 'Телефон', instagramRu: 'Instagram (русская версия)', instagramEn: 'Instagram (английская версия)', telegram: 'Telegram' };
+const SITE_DEFAULTS = { deadline: '', phone: '+86 130 7304 4160', instagramRu: 'https://www.instagram.com/beengo.study', instagramEn: 'https://www.instagram.com/beengo.china', telegram: 'https://t.me/+8613073044160', companyName: '', companyReg: '', companyAddress: '', companyEmail: '', metrika: '', ga: '' };
+const SETTING_NAMES = { deadline: 'Дата окончания приёма', phone: 'Телефон', instagramRu: 'Instagram (русская версия)', instagramEn: 'Instagram (английская версия)', telegram: 'Telegram', companyName: 'Название компании', companyReg: 'Регистрационный номер', companyAddress: 'Адрес компании', companyEmail: 'Почта для вопросов о данных', metrika: 'Яндекс Метрика', ga: 'Google Analytics' };
+// эти настройки видны сайту (остальное — только в админке)
+const PUBLIC_SETTINGS = ['instagramRu', 'instagramEn', 'telegram', 'companyName', 'companyReg', 'companyAddress', 'companyEmail', 'metrika', 'ga'];
 const normT = v => String(v ?? '').replace(/\s+/g, ' ').trim();
 function buildTextsJs() {
   const st = {}, S = texts.settings;
   if (S.deadline) st.deadline = S.deadline;
   if (S.phone) { st.phone = S.phone.replace(/\D/g, ''); st.phoneText = S.phone; }
-  for (const k of ['instagramRu', 'instagramEn', 'telegram']) if (S[k]) st[k] = S[k];
+  for (const k of PUBLIC_SETTINGS) if (S[k]) st[k] = S[k];
   const json = JSON.stringify({ ru: texts.ru, en: texts.en, settings: st }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   textsJs = '/* Beengo Study: тексты из админки */\nwindow.BEENGO_TEXTS=' + json + ';\n';
   textsTag = '"' + crypto.createHash('sha1').update(textsJs).digest('hex').slice(0, 20) + '"';
@@ -231,6 +236,10 @@ function cleanSetting(name, v) {
     const d = new Date(v + 'T00:00:00Z');
     return !isNaN(d) && d.toISOString().slice(0, 10) === v ? v : null;
   }
+  if (name === 'metrika') return /^\d{5,12}$/.test(v) ? v : null;
+  if (name === 'ga') { v = v.toUpperCase(); return /^G-[A-Z0-9]{4,15}$/.test(v) ? v : null; }
+  if (name === 'companyEmail') return /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[a-z]{2,}$/i.test(v) ? v : null;
+  if (/^company/.test(name)) return v.length <= 300 && !/[<>]/.test(v) ? v : null;
   if (name === 'phone') {
     v = v.replace(/[^\d+()\-\s]/g, '').replace(/\s+/g, ' ').trim();
     const d = v.replace(/\D/g, '');
@@ -240,7 +249,9 @@ function cleanSetting(name, v) {
   if (/^https:\/\/[^\s"'<>\\]{3,300}$/.test(v)) { try { new URL(v); return v; } catch { return null; } }
   return null;
 }
-const SETTING_ERR = { deadline: 'Укажите дату в формате ГГГГ-ММ-ДД', phone: 'Номер телефона: от 7 до 15 цифр, например +86 130 7304 4160', instagramRu: 'Нужна ссылка, начинающаяся с https://', instagramEn: 'Нужна ссылка, начинающаяся с https://', telegram: 'Нужна ссылка, начинающаяся с https://' };
+const SETTING_ERR = { deadline: 'Укажите дату в формате ГГГГ-ММ-ДД', phone: 'Номер телефона: от 7 до 15 цифр, например +86 130 7304 4160', instagramRu: 'Нужна ссылка, начинающаяся с https://', instagramEn: 'Нужна ссылка, начинающаяся с https://', telegram: 'Нужна ссылка, начинающаяся с https://',
+  companyName: 'Не длиннее 300 символов, без знаков < >', companyReg: 'Не длиннее 300 символов, без знаков < >', companyAddress: 'Не длиннее 300 символов, без знаков < >', companyEmail: 'Проверьте адрес почты, например privacy@beengo.study',
+  metrika: 'Номер счётчика Метрики — только цифры, например 98765432', ga: 'Идентификатор Google Analytics вида G-XXXXXXXXXX' };
 // одна правка текста; value пустой или равный исходному — вернуть исходный текст
 function setText(lang, key, value) {
   const from = Object.prototype.hasOwnProperty.call(texts[lang], key) ? texts[lang][key] : null;
@@ -259,12 +270,110 @@ async function initTexts() {
   buildTextsJs();
 }
 
+// ---------- заявки с сайта
+// leads.json: { config: { chat, title } — куда присылать в Телеграм, items: [...] }
+let leads = { config: {}, items: [] };
+const LEAD_FORMS = { lead: 'Заявка (блок «Оставьте заявку»)', quiz: 'Разбор шансов (окно с тестом)', checklist: 'Чек-лист' };
+const QUIZ = {
+  lvl: ['Образование', { 9: '9 класс', 11: '11 класс', college: 'Колледж / техникум', bach: 'Бакалавриат' }],
+  money: ['Бюджет в год', { grant: 'Только грант', low: 'До $3 000', mid: '$3 000 – $6 000', high: 'Больше $6 000' }],
+  lang: ['Языки', { none: 'Пока никакой', en: 'Английский', zh: 'Китайский', both: 'Английский и китайский' }],
+};
+async function saveLeads() {
+  if (leads.items.length > 5000) leads.items = leads.items.slice(-5000);
+  const tmp = LEADS_FILE + '.tmp';
+  await fsp.writeFile(tmp, JSON.stringify(leads, null, 1));
+  await fsp.rename(tmp, LEADS_FILE);
+}
+async function initLeads() {
+  if (fs.existsSync(LEADS_FILE)) {
+    try { leads = Object.assign({ config: {}, items: [] }, JSON.parse(await fsp.readFile(LEADS_FILE, 'utf8'))); }
+    catch (e) { console.error('Не удалось прочитать ' + LEADS_FILE + ': ' + e.message); }
+  }
+}
+// защита от спама: не больше 6 заявок с одного адреса за 10 минут и 300 в час со всех
+const leadHits = new Map(); let leadHour = { t: 0, n: 0 };
+function leadLimited(ip) {
+  const now = Date.now();
+  if (now - leadHour.t > 3600e3) leadHour = { t: now, n: 0 };
+  if (++leadHour.n > 300) return true;
+  const list = (leadHits.get(ip) || []).filter(t => now - t < 600e3); list.push(now); leadHits.set(ip, list);
+  if (leadHits.size > 5000) for (const [k, v] of leadHits) if (!v.some(t => now - t < 600e3)) leadHits.delete(k);
+  return list.length > 6;
+}
+// проверка заявки; возвращает текст ошибки или объект заявки
+function cleanLead(b) {
+  const form = LEAD_FORMS[b.form] ? b.form : null;
+  if (!form) return 'Неизвестная форма';
+  const name = normT(b.name).slice(0, 100);
+  let phone = normT(b.phone).replace(/[^\d+()\-\s]/g, '').slice(0, 30);
+  const digits = phone.replace(/\D/g, '');
+  const telegram = normT(b.telegram).replace(/^@+/, '');
+  if (phone && (digits.length < 7 || digits.length > 15)) return 'Проверьте номер телефона';
+  if (!digits) phone = '';
+  if (telegram && !/^[A-Za-z0-9_]{5,32}$/.test(telegram)) return 'Проверьте ник в Телеграме';
+  if (!phone && !telegram) return 'Укажите телефон или ник в Телеграме';
+  const q = {};
+  if (b.quiz && typeof b.quiz === 'object') for (const k in QUIZ) if (QUIZ[k][1][b.quiz[k]]) q[k] = b.quiz[k];
+  return {
+    id: Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), at: new Date().toISOString(), status: 'new', form,
+    name, phone, telegram, channel: b.channel === 'tg' ? 'tg' : b.channel === 'wa' ? 'wa' : '',
+    program: normT(b.program).slice(0, 80), message: String(b.message || '').trim().slice(0, 2000), quiz: q,
+    lang: b.lang === 'en' ? 'en' : 'ru',
+  };
+}
+function leadText(l) {
+  const t = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const rows = [`<b>🆕 Новая заявка с сайта</b>`, `<i>${t(LEAD_FORMS[l.form])}</i>`, ''];
+  if (l.name) rows.push(`<b>Имя:</b> ${t(l.name)}`);
+  if (l.phone) { const d = l.phone.replace(/\D/g, ''); rows.push(`<b>Телефон:</b> ${t(l.phone)} · <a href="https://wa.me/${d}">WhatsApp</a>`); }
+  if (l.telegram) rows.push(`<b>Телеграм:</b> <a href="https://t.me/${t(l.telegram)}">@${t(l.telegram)}</a>`);
+  if (l.form === 'checklist') rows.push(`<b>Прислать чек-лист в:</b> ${l.channel === 'tg' ? 'Телеграм' : 'WhatsApp'}`);
+  if (l.program) rows.push(`<b>Программа:</b> ${t(l.program)}`);
+  for (const k in l.quiz) rows.push(`<b>${QUIZ[k][0]}:</b> ${t(QUIZ[k][1][l.quiz[k]])}`);
+  if (l.message) rows.push(`<b>Сообщение:</b> ${t(l.message.slice(0, 1500))}`);
+  rows.push('', `Версия сайта: ${l.lang === 'en' ? 'английская' : 'русская'}`);
+  return rows.join('\n');
+}
+async function sendLead(l) {
+  const chat = leads.config.chat;
+  if (!TG_TOKEN || !chat) { l.tg = { sent: false, error: !TG_TOKEN ? 'Телеграм-бот не подключён' : 'Не выбран чат для заявок' }; return; }
+  try { await tg('sendMessage', { chat_id: chat, text: leadText(l), parse_mode: 'HTML', disable_web_page_preview: true }); l.tg = { sent: true }; }
+  catch (e) { l.tg = { sent: false, error: e.message }; console.error('Заявка не отправлена в Телеграм: ' + e.message); }
+}
+function leadsView() {
+  const counts = { all: leads.items.length, new: 0, work: 0, done: 0 };
+  leads.items.forEach(l => { counts[l.status] = (counts[l.status] || 0) + 1; });
+  return { items: leads.items.slice().reverse(), config: leads.config, telegram: !!TG_TOKEN, counts, forms: LEAD_FORMS, quiz: QUIZ };
+}
+function csvOf(items) {
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const head = ['Дата', 'Статус', 'Форма', 'Имя', 'Телефон', 'Телеграм', 'Канал для чек-листа', 'Программа', 'Образование', 'Бюджет', 'Языки', 'Сообщение', 'Версия сайта'];
+  const st = { new: 'Новая', work: 'В работе', done: 'Готово' };
+  const rows = items.map(l => [new Date(l.at).toLocaleString('ru-RU', { timeZone: 'Asia/Shanghai' }), st[l.status] || l.status, LEAD_FORMS[l.form], l.name, l.phone, l.telegram ? '@' + l.telegram : '', l.channel === 'tg' ? 'Телеграм' : l.channel === 'wa' ? 'WhatsApp' : '', l.program,
+    l.quiz.lvl ? QUIZ.lvl[1][l.quiz.lvl] : '', l.quiz.money ? QUIZ.money[1][l.quiz.money] : '', l.quiz.lang ? QUIZ.lang[1][l.quiz.lang] : '', l.message, l.lang.toUpperCase()]);
+  return '\ufeff' + [head].concat(rows).map(r => r.map(q).join(';')).join('\r\n');
+}
+
+// ---------- резервные копии: раз в сутки копия статей, текстов и заявок, храним 30 дней
+async function backup() {
+  try {
+    const day = new Date().toISOString().slice(0, 10), dir = path.join(BACKUP_DIR, day);
+    await fsp.mkdir(dir, { recursive: true });
+    for (const f of [STORE, TEXTS_FILE, LEADS_FILE]) if (fs.existsSync(f)) await fsp.copyFile(f, path.join(dir, path.basename(f)));
+    const old = (await fsp.readdir(BACKUP_DIR)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().slice(0, -30);
+    for (const d of old) await fsp.rm(path.join(BACKUP_DIR, d), { recursive: true, force: true });
+  } catch (e) { console.error('Резервная копия не сделана: ' + e.message); }
+}
+
 async function initStore() {
   await fsp.mkdir(UPLOAD_DIR, { recursive: true });
   if (fs.existsSync(STORE)) store = JSON.parse(await fsp.readFile(STORE, 'utf8'));
   else { store = { articles: seedFromSite() }; await saveStore(); console.log(`Перенесено статей с сайта: ${store.articles.length}`); }
   await writePublic();
   await initTexts();
+  await initLeads();
+  backup(); setInterval(backup, 24 * 3600e3).unref();
 }
 
 // ---------- HTTP-помощники
@@ -350,7 +459,8 @@ function tgError(j, status) {
   const d = (j && j.description) || '';
   if (status === 401 || /unauthorized/i.test(d)) return 'Telegram: неверный токен бота (TELEGRAM_BOT_TOKEN).';
   if (/chat not found/i.test(d)) return 'Telegram: канал не найден. Проверьте TELEGRAM_CHAT_ID (например, @имя_канала) и что бот добавлен в канал.';
-  if (/not enough rights|have no rights|need administrator|not a member|kicked/i.test(d)) return 'Telegram: бот должен быть администратором канала с правом публиковать сообщения.';
+  if (/kicked|not a member|bot was blocked/i.test(d)) return 'Telegram: бота нет в этом чате (его удалили или заблокировали). Добавьте бота снова.';
+  if (/not enough rights|have no rights|need administrator/i.test(d)) return 'Telegram: у бота нет права писать в этот чат. Сделайте его администратором с правом публиковать сообщения.';
   if (/wrong file identifier|failed to get http url content|wrong type of the web page/i.test(d)) return 'Telegram не смог скачать обложку с сайта. Проверьте, что сайт открывается по SITE_URL.';
   return 'Telegram: ' + (d || ('ошибка ' + status));
 }
@@ -406,6 +516,23 @@ async function checkConnections(full) {
 // ---------- маршруты API
 async function api(req, res, url) {
   const p = url.pathname, m = req.method;
+  if (p === '/api/lead' && m === 'POST') {
+    // заявка с сайта: принимаем только со своего сайта
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+    const from = req.headers.origin || req.headers.referer || '';
+    let okOrigin = false; try { okOrigin = new URL(from).host.toLowerCase() === host; } catch {}
+    if (!okOrigin) return send(res, 403, { error: 'Запрос отклонён' });
+    if (leadLimited(ipOf(req))) return send(res, 429, { error: 'Слишком много заявок. Попробуйте через 10 минут.' });
+    const b = await readBody(req, 8000);
+    // ловушки для ботов: скрытое поле и слишком быстрая отправка — делаем вид, что всё хорошо
+    if (b.website || (typeof b.t === 'number' && b.t < 1500)) return send(res, 200, { ok: true });
+    const l = cleanLead(b);
+    if (typeof l === 'string') return send(res, 400, { error: l });
+    leads.items.push(l); await saveLeads();
+    send(res, 200, { ok: true });
+    sendLead(l).then(saveLeads).catch(e => console.error(e));
+    return;
+  }
   if (p === '/api/login' && m === 'POST') {
     const ip = ipOf(req);
     if (tooMany(ip)) return send(res, 429, { error: 'Слишком много попыток. Подождите 10 минут.' });
@@ -423,7 +550,55 @@ async function api(req, res, url) {
   // защита от подделки запросов с чужих сайтов
   if (m !== 'GET' && req.headers['x-beengo'] !== '1') return send(res, 403, { error: 'Запрос отклонён' });
 
-  if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!OPENAI_KEY, aiImage: !!OPENAI_KEY, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS });
+  if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!OPENAI_KEY, aiImage: !!OPENAI_KEY, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS, newLeads: leads.items.filter(l => l.status === 'new').length });
+  // ---------- заявки
+  if (p === '/api/leads' && m === 'GET') return send(res, 200, leadsView());
+  if (p === '/api/leads.csv' && m === 'GET') {
+    const st = url.searchParams.get('status');
+    const items = leads.items.filter(l => !st || st === 'all' || l.status === st).slice().reverse();
+    return send(res, 200, csvOf(items), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="beengo-zayavki-${new Date().toISOString().slice(0, 10)}.csv"` });
+  }
+  if (p === '/api/leads/chats' && m === 'GET') {
+    // чаты, куда добавлен бот или где ему писали: из последних обновлений Телеграма
+    if (!TG_TOKEN) return send(res, 400, { error: 'Телеграм-бот не подключён: добавьте TELEGRAM_BOT_TOKEN в настройки сервера.' });
+    const me = await tg('getMe');
+    let ups = [];
+    try { ups = await tg('getUpdates', { limit: 100, timeout: 0 }); }
+    catch (e) { if (!/webhook/i.test(e.message)) throw e; }
+    const chats = new Map();
+    for (const u of ups) {
+      const c = (u.my_chat_member || u.message || u.channel_post || u.chat_member || {}).chat;
+      if (!c) continue;
+      const left = u.my_chat_member && ['left', 'kicked'].includes(u.my_chat_member.new_chat_member.status);
+      if (left) { chats.delete(c.id); continue; }
+      chats.set(c.id, { id: String(c.id), type: c.type, title: c.title || [c.first_name, c.last_name].filter(Boolean).join(' ') || (c.username ? '@' + c.username : String(c.id)) });
+    }
+    return send(res, 200, { bot: me.username, chats: [...chats.values()].reverse() });
+  }
+  if (p === '/api/leads/config' && m === 'POST') {
+    const b = await readBody(req, 4000);
+    const chat = normT(b.chat);
+    if (!chat) { leads.config = {}; await saveLeads(); return send(res, 200, leadsView()); }
+    if (!/^(-?\d{3,20}|@[A-Za-z0-9_]{5,32})$/.test(chat)) return send(res, 400, { error: 'Неверный чат' });
+    if (!TG_TOKEN) return send(res, 400, { error: 'Телеграм-бот не подключён: добавьте TELEGRAM_BOT_TOKEN в настройки сервера.' });
+    await tg('sendMessage', { chat_id: chat, text: '✅ Готово! Сюда будут приходить заявки с сайта Beengo Study.' });
+    leads.config = { chat, title: normT(b.title).slice(0, 120) || chat, at: new Date().toISOString() };
+    await saveLeads();
+    return send(res, 200, leadsView());
+  }
+  const lm = p.match(/^\/api\/leads\/([a-z0-9]+)$/);
+  if (lm) {
+    const l = leads.items.find(x => x.id === lm[1]);
+    if (!l) return send(res, 404, { error: 'Заявка не найдена' });
+    if (m === 'POST') {
+      const b = await readBody(req, 4000);
+      if (['new', 'work', 'done'].includes(b.status)) l.status = b.status;
+      if (typeof b.note === 'string') l.note = b.note.trim().slice(0, 1000);
+      if (b.resend) { await sendLead(l); }
+      await saveLeads(); return send(res, 200, Object.assign({ lead: l }, leadsView()));
+    }
+    if (m === 'DELETE') { leads.items = leads.items.filter(x => x !== l); await saveLeads(); return send(res, 200, leadsView()); }
+  }
   if (p === '/api/status' && m === 'GET') return send(res, 200, await checkConnections(false));
   if (p === '/api/articles' && m === 'GET') {
     return send(res, 200, { articles: store.articles.map(a => ({ id: a.id, cat: a.cat, status: a.status, featured: a.featured, date: a.date, updated: a.updated, cover: a.cover, title: a.ru.title, en: !!(a.en && a.en.title) })).sort((x, y) => (y.updated || '').localeCompare(x.updated || '')) });

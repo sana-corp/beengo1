@@ -148,7 +148,7 @@
       const ok = [...r.getClientRects()].some(b => x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2);
       return ok ? node : null;
     };
-    // то, что меняется не текстом, а во вкладке «Даты и контакты» (и статьи — в своём разделе)
+    // то, что меняется не текстом, а во вкладке «Настройки» (и статьи — в своём разделе)
     const SET_EL = '[data-dyn],.urg-cd,.urg-date,.deadline b,.soc a,a[href^="tel:"],a.wa,a.wa-float';
     const settingOf = el => {
       el = el && el.closest && el.closest(SET_EL); if (!el) return null;
@@ -172,7 +172,7 @@
       if (n) return { n, el: n.parentElement };
       return null;
     };
-    const TIPS = { articles: 'Статьи меняются в разделе «Статьи»', deadline: 'Дата — во вкладке «Даты и контакты»', phone: 'Телефон — во вкладке «Даты и контакты»', instagram: 'Ссылка — во вкладке «Даты и контакты»', telegram: 'Ссылка — во вкладке «Даты и контакты»' };
+    const TIPS = { articles: 'Статьи меняются в разделе «Статьи»', deadline: 'Дата — во вкладке «Настройки»', phone: 'Телефон — во вкладке «Настройки»', instagram: 'Ссылка — во вкладке «Настройки»', telegram: 'Ссылка — во вкладке «Настройки»' };
     document.addEventListener('mousemove', e => {
       if (mode !== 'edit') return;
       const t = target(e), el = t && t.el;

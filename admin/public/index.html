@@ -28,6 +28,7 @@
   <aside class="side">
     <div class="side-top"><img src="/assets/logo.svg" alt="beengo"><span>Админ-панель</span></div>
     <nav class="side-nav">
+      <a href="#/leads" data-nav="leads"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>Заявки<b class="nav-badge" id="leadBadge" hidden></b></a>
       <a href="#/" class="on" data-nav="list"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>Статьи</a>
       <a href="#/site" data-nav="site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Редактор сайта</a>
       <a href="/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>Открыть сайт</a>
@@ -156,6 +157,36 @@
       </div>
     </section>
 
+    <!-- заявки -->
+    <section class="view" id="viewLeads" hidden>
+      <div class="crumbs">Сайт <i>/</i> Заявки</div>
+      <div class="list-head">
+        <h1>Заявки</h1>
+        <a class="btn" id="leadsCsv" href="/api/leads.csv" download><svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Скачать таблицу</a>
+      </div>
+
+      <div class="tg-card" id="tgCard">
+        <div class="tg-ico"><svg viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg></div>
+        <div class="tg-txt"><b id="tgTitle">Заявки в Телеграм</b><small id="tgSub"></small></div>
+        <button class="btn" id="tgSetup" type="button">Настроить</button>
+      </div>
+      <div class="tg-setup" id="tgBox" hidden>
+        <ol>
+          <li>Добавьте бота <b id="tgBot">вашего бота</b> в группу менеджеров (или просто напишите боту в личные сообщения «/start»).</li>
+          <li>Напишите в этой группе любое сообщение.</li>
+          <li>Нажмите «Найти чаты» и выберите нужный — туда придёт проверочное сообщение.</li>
+        </ol>
+        <div class="row"><button class="btn primary" id="tgFind" type="button">Найти чаты</button><button class="btn ghost" id="tgOff" type="button" hidden>Отключить отправку</button></div>
+        <div class="tg-chats" id="tgChats"></div>
+      </div>
+
+      <div class="list-tools">
+        <div class="seg" id="leadFilter"><button class="on" data-s="all">Все <small></small></button><button data-s="new">Новые <small></small></button><button data-s="work">В работе <small></small></button><button data-s="done">Готово <small></small></button></div>
+        <input class="input search" id="leadSearch" placeholder="Поиск по имени, телефону, нику">
+      </div>
+      <div class="leads" id="leads"></div>
+    </section>
+
     <!-- редактор сайта -->
     <section class="view" id="viewSite" hidden>
       <div class="site-head">
@@ -178,7 +209,7 @@
         </div>
 
         <aside class="site-panel">
-          <div class="seg tabs" id="siteTabs"><button class="on" data-t="text" type="button">Текст</button><button data-t="settings" type="button">Даты и контакты</button><button data-t="changes" type="button">Все правки <small id="chCount"></small></button></div>
+          <div class="seg tabs" id="siteTabs"><button class="on" data-t="text" type="button">Текст</button><button data-t="settings" type="button">Настройки</button><button data-t="changes" type="button">Все правки <small id="chCount"></small></button></div>
 
           <!-- выбранный текст -->
           <div class="tab" id="tabText">
@@ -195,7 +226,7 @@
               <ul>
                 <li>Текст во вкладках, меню и окнах: включите «Листать», откройте нужное место и вернитесь в «Выбор текста». Или найдите текст поиском выше.</li>
                 <li>Английская версия — переключатель <b>EN</b> сверху.</li>
-                <li>Дата приёма, телефон и ссылки — во вкладке «Даты и контакты».</li>
+                <li>Дата приёма, телефон, ссылки, реквизиты и счётчики — во вкладке «Настройки».</li>
               </ul>
             </div>
 
@@ -222,6 +253,7 @@
           <!-- даты и контакты -->
           <div class="tab" id="tabSettings" hidden>
             <p class="hint top">Каждое поле подтверждается отдельно. После подтверждения изменение сразу появляется на сайте.</p>
+            <div class="set-h">Даты и контакты</div>
             <div class="set" data-name="deadline">
               <div class="lbl">Дата окончания приёма на грант</div>
               <div class="set-row"><input class="input" type="date"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
@@ -244,6 +276,38 @@
               <div class="lbl">Telegram</div>
               <div class="set-row"><input class="input" type="url" placeholder="https://t.me/…" id="tgInput"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
               <div class="hint">Если пусто — Telegram открывается по номеру телефона.</div>
+            </div>
+
+            <div class="set-h">Реквизиты <span>для <a href="/privacy.html" target="_blank" rel="noopener">политики конфиденциальности</a></span></div>
+            <div class="set" data-name="companyName">
+              <div class="lbl">Название компании (юр. лицо или ИП)</div>
+              <div class="set-row"><input class="input" placeholder="Например: ТОО «Beengo Study»"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+              <div class="hint">Если пусто — на странице политики будет «Beengo Study».</div>
+            </div>
+            <div class="set" data-name="companyReg">
+              <div class="lbl">Регистрационный номер</div>
+              <div class="set-row"><input class="input" placeholder="ИНН / БИН / номер регистрации"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+            </div>
+            <div class="set" data-name="companyAddress">
+              <div class="lbl">Адрес</div>
+              <div class="set-row"><input class="input" placeholder="Город, улица, дом"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+            </div>
+            <div class="set" data-name="companyEmail">
+              <div class="lbl">Почта для вопросов о персональных данных</div>
+              <div class="set-row"><input class="input" type="email" placeholder="info@…"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+              <div class="hint">Пустые поля на странице политики не показываются.</div>
+            </div>
+
+            <div class="set-h">Счётчики посещений</div>
+            <div class="set" data-name="metrika">
+              <div class="lbl">Яндекс Метрика — номер счётчика</div>
+              <div class="set-row"><input class="input" inputmode="numeric" placeholder="Например: 98765432"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+              <div class="hint">metrika.yandex.ru → «Добавить счётчик» → адрес сайта beengoclient.com → номер счётчика (только цифры). Каждая отправленная заявка видна как цель «lead».</div>
+            </div>
+            <div class="set" data-name="ga">
+              <div class="lbl">Google Analytics — идентификатор</div>
+              <div class="set-row"><input class="input" placeholder="G-XXXXXXXXXX"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+              <div class="hint">analytics.google.com → «Администратор» → «Потоки данных» → «Идентификатор потока данных» (начинается с G-).</div>
             </div>
           </div>
 

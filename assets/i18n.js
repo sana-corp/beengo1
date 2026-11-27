@@ -158,7 +158,7 @@ const EN={
 'Количество грантовых мест ограничено — подаём документы в порядке очереди':'Grant places are limited — applications are submitted in order of arrival',
 'Ваше имя':'Your name','Ваш телефон':'Your phone','Интересующая программа':'Program of interest',
 '0,5–1 год · с нуля':'0.5–1 year · from zero','1+2 / 1+3 года · после 9 или 11 класса':'1+2 / 1+3 years · after grade 9 or 11','1+4 / 4 года · после 11 класса':'1+4 / 4 years · after grade 11','2–3 года · после бакалавриата':'2–3 years · after a bachelor’s',
-'Оставить заявку':'Send request','Имя Фамилия':'Full name','Расскажите о своих целях':'Tell us about your goals','Спасибо! 🎉':'Thank you! 🎉','Заявка принята. Мы свяжемся с вами в ближайшее время.':'Request received. We’ll contact you shortly.',
+'Оставить заявку':'Send request','Имя Фамилия':'Full name','Расскажите о своих целях':'Tell us about your goals','Спасибо! 🎉':'Thank you! 🎉','Нажимая кнопку, вы соглашаетесь с':'By clicking the button, you agree to the','политикой конфиденциальности':'privacy policy','Заявка принята. Мы свяжемся с вами в ближайшее время.':'Request received. We’ll contact you shortly.',
 // футер
 'Официальный партнер':'Official partner','вузов КНР':'of Chinese universities','Поступите в топовый университет Китая':'Get into a top Chinese university','Ваш надёжный партнёр для поступления в университеты Китая.':'Your reliable partner for admission to Chinese universities.',
 'Заполнить форму':'Fill in the form','Наш адрес:':'Our address:','График работы:':'Working hours:','Пн-Вс, 10:00 – 19:00':'Mon–Sun, 10:00 – 19:00','Навигация':'Navigation','Обратная связь':'Feedback','Консультация':'Consultation',
