@@ -7,6 +7,7 @@
    • /admin/            — панель (логин, список статей, редактор, помощник ChatGPT)
    • /api/...           — сохранение статей, загрузка картинок, ИИ, Telegram (только после входа)
    • /data/articles.json — опубликованные статьи для сайта (публично)
+   • /data/site-texts.js — правки текстов главной, дата приёма, телефон и ссылки (публично)
    • /uploads/...       — обложки и картинки статей (публично)
 
   Настройки — переменные окружения (см. admin/.env.example).
@@ -28,6 +29,7 @@ const DATA_DIR = path.resolve(env.DATA_DIR || path.join(__dirname, 'data'));
 const PUBLIC_DIR = path.join(DATA_DIR, 'public');
 const UPLOAD_DIR = path.join(PUBLIC_DIR, 'uploads');
 const STORE = path.join(DATA_DIR, 'store.json');
+const TEXTS_FILE = path.join(DATA_DIR, 'texts.json');
 const SITE_URL = (env.SITE_URL || 'https://beengoclient.com').replace(/\/+$/, '');
 const ADMIN_USER = env.ADMIN_USER || 'admin';
 const ADMIN_PASSWORD = env.ADMIN_PASSWORD || '';
@@ -193,11 +195,76 @@ function seedFromSite() {
     };
   });
 }
+// ---------- тексты сайта (редактор сайта)
+// ru/en: { исходный текст: новый текст }, settings: дата приёма, телефон, ссылки, history: журнал правок
+let texts = { ru: {}, en: {}, settings: {}, history: [] };
+let textsJs = '', textsTag = '';
+const SITE_DEFAULTS = { deadline: '', phone: '+86 130 7304 4160', instagramRu: 'https://www.instagram.com/beengo.study', instagramEn: 'https://www.instagram.com/beengo.china', telegram: 'https://t.me/+8613073044160' };
+const SETTING_NAMES = { deadline: 'Дата окончания приёма', phone: 'Телефон', instagramRu: 'Instagram (русская версия)', instagramEn: 'Instagram (английская версия)', telegram: 'Telegram' };
+const normT = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+function buildTextsJs() {
+  const st = {}, S = texts.settings;
+  if (S.deadline) st.deadline = S.deadline;
+  if (S.phone) { st.phone = S.phone.replace(/\D/g, ''); st.phoneText = S.phone; }
+  for (const k of ['instagramRu', 'instagramEn', 'telegram']) if (S[k]) st[k] = S[k];
+  const json = JSON.stringify({ ru: texts.ru, en: texts.en, settings: st }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  textsJs = '/* Beengo Study: тексты из админки */\nwindow.BEENGO_TEXTS=' + json + ';\n';
+  textsTag = '"' + crypto.createHash('sha1').update(textsJs).digest('hex').slice(0, 20) + '"';
+}
+async function saveTexts() {
+  if (texts.history.length > 500) texts.history = texts.history.slice(-500);
+  const tmp = TEXTS_FILE + '.tmp';
+  await fsp.writeFile(tmp, JSON.stringify(texts, null, 1));
+  await fsp.rename(tmp, TEXTS_FILE);
+  buildTextsJs();
+}
+function siteView() {
+  return { ru: texts.ru, en: texts.en, settings: texts.settings, defaults: SITE_DEFAULTS, names: SETTING_NAMES, history: texts.history.slice(-200).reverse() };
+}
+function logChange(e) { texts.history.push(Object.assign({ id: crypto.randomBytes(6).toString('hex'), at: new Date().toISOString() }, e)); }
+// проверка значений настроек: null — значение не подходит
+function cleanSetting(name, v) {
+  v = normT(v);
+  if (v === '') return '';
+  if (name === 'deadline') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+    const d = new Date(v + 'T00:00:00Z');
+    return !isNaN(d) && d.toISOString().slice(0, 10) === v ? v : null;
+  }
+  if (name === 'phone') {
+    v = v.replace(/[^\d+()\-\s]/g, '').replace(/\s+/g, ' ').trim();
+    const d = v.replace(/\D/g, '');
+    if (d.length < 7 || d.length > 15) return null;
+    return v.startsWith('+') ? v : '+' + v;
+  }
+  if (/^https:\/\/[^\s"'<>\\]{3,300}$/.test(v)) { try { new URL(v); return v; } catch { return null; } }
+  return null;
+}
+const SETTING_ERR = { deadline: 'Укажите дату в формате ГГГГ-ММ-ДД', phone: 'Номер телефона: от 7 до 15 цифр, например +86 130 7304 4160', instagramRu: 'Нужна ссылка, начинающаяся с https://', instagramEn: 'Нужна ссылка, начинающаяся с https://', telegram: 'Нужна ссылка, начинающаяся с https://' };
+// одна правка текста; value пустой или равный исходному — вернуть исходный текст
+function setText(lang, key, value) {
+  const from = Object.prototype.hasOwnProperty.call(texts[lang], key) ? texts[lang][key] : null;
+  const v = normT(value), to = !v || v === key ? null : v;
+  if (from === to) return false;
+  if (to === null) delete texts[lang][key];
+  else texts[lang][key] = to;
+  logChange({ kind: 'text', lang, key, from, to });
+  return true;
+}
+async function initTexts() {
+  if (fs.existsSync(TEXTS_FILE)) {
+    try { texts = Object.assign({ ru: {}, en: {}, settings: {}, history: [] }, JSON.parse(await fsp.readFile(TEXTS_FILE, 'utf8'))); }
+    catch (e) { console.error('Не удалось прочитать ' + TEXTS_FILE + ': ' + e.message); }
+  }
+  buildTextsJs();
+}
+
 async function initStore() {
   await fsp.mkdir(UPLOAD_DIR, { recursive: true });
   if (fs.existsSync(STORE)) store = JSON.parse(await fsp.readFile(STORE, 'utf8'));
   else { store = { articles: seedFromSite() }; await saveStore(); console.log(`Перенесено статей с сайта: ${store.articles.length}`); }
   await writePublic();
+  await initTexts();
 }
 
 // ---------- HTTP-помощники
@@ -390,6 +457,56 @@ async function api(req, res, url) {
       return send(res, 200, { ok: true, telegram: art.telegram });
     }
   }
+  // ---------- редактор сайта
+  if (p === '/api/site' && m === 'GET') return send(res, 200, siteView());
+  if (p === '/api/site/text' && m === 'POST') {
+    const b = await readBody(req, 1e5);
+    const items = Array.isArray(b.items) ? b.items : [b];
+    if (!items.length || items.length > 10) return send(res, 400, { error: 'Нечего сохранять' });
+    for (const it of items) {
+      if (it.lang !== 'ru' && it.lang !== 'en') return send(res, 400, { error: 'Неизвестный язык' });
+      const key = normT(it.key);
+      if (!key || key.length > 3000 || key === '__proto__') return send(res, 400, { error: 'Неверный текст' });
+      if (normT(it.value).length > 3000) return send(res, 400, { error: 'Текст слишком длинный (больше 3000 символов)' });
+      if (!Object.prototype.hasOwnProperty.call(texts[it.lang], key) && normT(it.value) && Object.keys(texts[it.lang]).length >= 3000) return send(res, 400, { error: 'Слишком много правок' });
+    }
+    let changed = 0;
+    for (const it of items) if (setText(it.lang, normT(it.key), it.value)) changed++;
+    if (changed) await saveTexts();
+    return send(res, 200, Object.assign({ changed }, siteView()));
+  }
+  if (p === '/api/site/settings' && m === 'POST') {
+    const b = await readBody(req, 1e4);
+    if (!(b.name in SETTING_NAMES)) return send(res, 400, { error: 'Неизвестная настройка' });
+    let v = cleanSetting(b.name, b.value);
+    if (v === null) return send(res, 400, { error: SETTING_ERR[b.name] });
+    if (v === SITE_DEFAULTS[b.name]) v = '';      // как на сайте изначально — не храним
+    const from = texts.settings[b.name] || '';
+    if (from !== v) {
+      if (v) texts.settings[b.name] = v; else delete texts.settings[b.name];
+      logChange({ kind: 'setting', name: b.name, from, to: v });
+      await saveTexts();
+    }
+    return send(res, 200, siteView());
+  }
+  if (p === '/api/site/revert' && m === 'POST') {
+    const b = await readBody(req, 1e4);
+    const h = texts.history.find(x => x.id === b.id);
+    if (!h) return send(res, 404, { error: 'Правка не найдена' });
+    if (h.kind === 'text') {
+      const now = Object.prototype.hasOwnProperty.call(texts[h.lang], h.key) ? texts[h.lang][h.key] : null;
+      if (now !== h.to) return send(res, 409, { error: 'Этот текст уже меняли после этой правки. Отмените сначала более новую правку.' });
+      setText(h.lang, h.key, h.from === null ? '' : h.from);
+    } else if (h.kind === 'setting') {
+      const now = texts.settings[h.name] || '';
+      if (now !== h.to) return send(res, 409, { error: 'Эту настройку уже меняли после этой правки. Отмените сначала более новую правку.' });
+      if (h.from) texts.settings[h.name] = h.from; else delete texts.settings[h.name];
+      logChange({ kind: 'setting', name: h.name, from: h.to, to: h.from });
+    }
+    texts.history[texts.history.length - 1].undo = h.id;
+    await saveTexts();
+    return send(res, 200, siteView());
+  }
   if (p === '/api/upload' && m === 'POST') {
     const b = await readBody(req, 12e6);
     const mt = String(b.data || '').match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
@@ -433,6 +550,11 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (url.pathname === '/data/articles.json') return serveFile(res, PUBLIC_DIR, 'articles.json', 'no-cache');
+    if (url.pathname === '/data/site-texts.js') {
+      const h = { 'Content-Type': 'application/javascript; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', ETag: textsTag };
+      if (req.headers['if-none-match'] === textsTag) { res.writeHead(304, h); return res.end(); }
+      res.writeHead(200, h); return res.end(textsJs);
+    }
     if (url.pathname.startsWith('/uploads/')) return serveFile(res, UPLOAD_DIR, decodeURIComponent(url.pathname.slice(9)), 'public, max-age=31536000, immutable');
     if (url.pathname === '/admin') { res.writeHead(301, { Location: '/admin/' }); return res.end(); }
     if (url.pathname.startsWith('/admin/')) {

@@ -32,6 +32,16 @@ function ask(title, text, value, placeholder) {
   });
 }
 
+function askChoice(title, text, okLabel, noLabel) {
+  return new Promise(res => {
+    const d = $('#dlg'), ok = $('#dlgOk'), no = $('#dlgNo'), o1 = ok.textContent, o2 = no.textContent;
+    $('#dlgTitle').textContent = title; $('#dlgText').textContent = text || ''; $('#dlgInput').hidden = true;
+    ok.textContent = okLabel; no.textContent = noLabel;
+    d.returnValue = ''; d.showModal();
+    d.addEventListener('close', () => { ok.textContent = o1; no.textContent = o2; res(d.returnValue); }, { once: true });
+  });
+}
+
 // ---------- безопасный HTML (вставка из буфера и ответы ИИ)
 const OK_TAGS = { P: 'p', H1: 'h2', H2: 'h2', H3: 'h3', H4: 'h3', UL: 'ul', OL: 'ol', LI: 'li', STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', U: 'u', BLOCKQUOTE: 'blockquote', BR: 'br', A: 'a', IMG: 'img', DIV: 'p' };
 function cleanHtml(html) {
@@ -116,6 +126,7 @@ async function route() {
   if (!$('#app').hidden && leaveGuard()) return;
   const h = location.hash;
   const m = h.match(/^#\/edit\/([a-z0-9-]+)/);
+  if (h === '#/site') return showSite();
   if (h === '#/new') return openEditor(null);
   if (m) return openEditor(m[1]);
   showList();
@@ -123,15 +134,21 @@ async function route() {
 let lastHash = location.hash;
 addEventListener('hashchange', () => {
   if (editorDirty && lastHash.match(/^#\/(new|edit)/) && !location.hash.startsWith(lastHash) && !confirm('Есть несохранённые изменения. Уйти без сохранения?')) { history.replaceState(null, '', lastHash); return; }
+  if (lastHash === '#/site' && location.hash !== '#/site' && pickDirty()) {
+    if (!confirm('Изменение текста не подтверждено. Уйти без сохранения?')) { history.replaceState(null, '', lastHash); return; }
+    discardPick();
+  }
   lastHash = location.hash; editorDirty = false; route();
 });
 function leaveGuard() { return false; }
-addEventListener('beforeunload', e => { if (editorDirty) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { if (editorDirty || pickDirty()) { e.preventDefault(); e.returnValue = ''; } });
+function hideViews() { ['#viewList', '#viewEdit', '#viewSite'].forEach(v => { $(v).hidden = true; }); $('#app').classList.remove('site-mode'); }
+function setNav(n) { $$('.side-nav a[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === n)); }
 
 // ---------- список статей
 let statusF = 'all';
 async function showList() {
-  $('#viewEdit').hidden = true; $('#viewList').hidden = false; document.title = 'Статьи — админ-панель';
+  hideViews(); $('#viewList').hidden = false; setNav('list'); document.title = 'Статьи — админ-панель';
   try { listCache = (await api('GET', '/api/articles')).articles; } catch (e) { toast(e.message, 'err'); }
   renderList();
 }
@@ -170,7 +187,7 @@ const blank = () => ({ id: '', cat: 'admission', status: 'draft', featured: fals
 $('#cats').innerHTML = Object.entries(CATS).map(([k, v]) => `<button type="button" data-c="${k}">${v}</button>`).join('');
 
 async function openEditor(id) {
-  $('#viewList').hidden = true; $('#viewEdit').hidden = false;
+  hideViews(); $('#viewEdit').hidden = false; setNav('list');
   if (id) {
     try { cur = (await api('GET', '/api/articles/' + id)).article; } catch (e) { toast(e.message, 'err'); location.hash = '#/'; return; }
     cur.en = cur.en || { title: '', lead: '', html: '' };
@@ -435,3 +452,290 @@ $('#aiClear').onclick = () => aiInit();
 $('#aiCheck').onclick = () => checkStatus(true);
 
 boot();
+
+// ---------- редактор сайта: тексты главной страницы, даты и контакты
+const SECTIONS = { hero: 'Первый экран', header: 'Шапка и меню', why: 'Почему Китай', programs: 'Направления обучения', pains: 'Сами или с Beengo', docs: 'Документы', finance: 'Форматы финансирования', about: 'О компании', geo: 'География', stories: 'Истории студентов', unis: 'Университеты', process: '5 шагов к зачислению', articles: 'Статьи на главной', checklist: 'Чек-лист', faq: 'Вопросы и ответы', lead: 'Заявка', footer: 'Подвал', modal: 'Окно заявки' };
+let SITE = null, pick = null, siteLang = 'ru', siteMode = 'edit', siteDev = 1440, siteY = 0, restoreY = null, pendingFind = null;
+const nrm = s => String(s || '').replace(/\s+/g, ' ').trim();
+const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+const short = (s, n = 60) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+// для истории: показываем изменившийся кусок длинного текста с небольшим контекстом
+function diffShort(a, b, n = 70) {
+  a = String(a || ''); b = String(b || '');
+  if (a.length <= n && b.length <= n) return [a, b];
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  const cut = s => { const st = Math.max(0, i - 25), en = Math.min(s.length, s.length - j + 25); return (st > 0 ? '…' : '') + short(s.slice(st, en), n) + (en < s.length ? '…' : ''); };
+  return [cut(a), cut(b)];
+}
+const sframe = () => $('#siteFrame');
+const toFrame = msg => { const w = sframe().contentWindow; if (w) w.postMessage(Object.assign({ beengo: 1 }, msg), location.origin); };
+const savedVal = (L, k) => (SITE && own(SITE[L], k) ? SITE[L][k] : k);
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const fmtDay = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}` : v; };
+const fmtTime = iso => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const setShown = (n, v) => v ? (n === 'deadline' ? fmtDay(v) : v) : (n === 'deadline' ? '31 марта (как было)' : n === 'telegram' ? 'по номеру телефона (как было)' : (SITE.defaults[n] || '') + ' (как было)');
+
+async function showSite() {
+  hideViews(); $('#viewSite').hidden = false; $('#app').classList.add('site-mode'); setNav('site');
+  document.title = 'Редактор сайта — админ-панель';
+  try { SITE = await api('GET', '/api/site'); } catch (e) { toast(e.message, 'err'); return; }
+  fillSettings(); renderChanges();
+  if (!sframe().getAttribute('src')) loadFrame();
+  fitFrame();
+}
+function loadFrame() {
+  $('#frameLoad').hidden = false;
+  sframe().src = `/index.html?edit=1&lang=${siteLang}&t=${Date.now()}`;
+}
+function reloadFrame() { restoreY = siteY; loadFrame(); }
+// сайт показываем в настоящей ширине (компьютер 1440, планшет 820, телефон 390) и уменьшаем под окно
+function fitFrame() {
+  if ($('#viewSite').hidden) return;
+  const wrap = $('#frameWrap'), f = sframe(), W = wrap.clientWidth, H = wrap.clientHeight;
+  if (!W || !H) return;
+  const k = Math.min(1, W / siteDev);
+  f.style.width = siteDev + 'px'; f.style.height = Math.round(H / k) + 'px';
+  f.style.transform = k < 1 ? `scale(${k})` : ''; f.style.left = Math.max(0, Math.round((W - siteDev * k) / 2)) + 'px';
+}
+new ResizeObserver(fitFrame).observe($('#frameWrap'));
+const segOn = (id, attr, v) => $$(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset[attr] === String(v)));
+$('#siteLang').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b || b.dataset.l === siteLang) return;
+  if (!(await settlePick())) return;
+  toFrame({ type: 'lang', lang: b.dataset.l });
+});
+$('#siteMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; siteMode = b.dataset.m; segOn('siteMode', 'm', siteMode); toFrame({ type: 'mode', mode: siteMode }); });
+$('#siteDev').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; siteDev = +b.dataset.w; segOn('siteDev', 'w', siteDev); fitFrame(); });
+$('#siteReload').onclick = async () => { if (await settlePick()) reloadFrame(); };
+function openTab(t) {
+  segOn('siteTabs', 't', t);
+  $('#tabText').hidden = t !== 'text'; $('#tabSettings').hidden = t !== 'settings'; $('#tabChanges').hidden = t !== 'changes';
+}
+$('#siteTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) openTab(b.dataset.t); });
+
+// сообщения от страницы сайта в рамке
+addEventListener('message', e => {
+  if (e.origin !== location.origin || !e.data || !e.data.beengo || e.source !== sframe().contentWindow) return;
+  const m = e.data;
+  if (m.type === 'ready') {
+    $('#frameLoad').hidden = true; siteLang = m.lang; segOn('siteLang', 'l', siteLang);
+    toFrame({ type: 'mode', mode: siteMode });
+    if (restoreY) toFrame({ type: 'scroll', y: restoreY });
+    if (pick && pickDirty()) preview(true);
+    if (pick && pick.lang === siteLang) toFrame({ type: 'find', key: pick.key, quiet: true });
+  }
+  if (m.type === 'loaded' && restoreY !== null) { toFrame({ type: 'scroll', y: restoreY }); restoreY = null; }
+  if (m.type === 'scrolled') siteY = m.y;
+  if (m.type === 'lang') {
+    siteLang = m.lang; segOn('siteLang', 'l', siteLang);
+    if (pendingFind) { toFrame({ type: 'find', key: pendingFind }); pendingFind = null; }
+    else if (pick && pick.lang === siteLang) toFrame({ type: 'find', key: pick.key, quiet: true });
+    if (nrm($('#siteFind').value).length >= 2) search();
+  }
+  if (m.type === 'select') onPick(m);
+  if (m.type === 'setting') {
+    if (m.name === 'articles') return toast('Статьи на главной меняются в разделе «Статьи» (галочка «На главной»)');
+    const n = m.name === 'instagram' ? (siteLang === 'en' ? 'instagramEn' : 'instagramRu') : m.name;
+    openTab('settings');
+    const box = $(`.set[data-name="${n}"]`); if (box) { box.scrollIntoView({ block: 'nearest' }); $('.input', box).focus(); }
+  }
+  if (m.type === 'results') renderFind(m);
+  if (m.type === 'nav') toast('В редакторе открыта только главная страница. Статьи меняются в разделе «Статьи».');
+  if (m.type === 'notFound') toast('Этот текст сейчас не найден на странице. Возможно, он на другом языке — переключите RU/EN.', 'err');
+  if (m.type === 'hiddenText') toast('Этот текст сейчас скрыт (во вкладке или меню). Его всё равно можно изменить справа.');
+});
+
+// ---------- выбранный текст
+// открыт ли в панели этот текст (сам или его пара на другом языке)
+const pickHas = (L, k) => !!pick && ((pick.lang === L && pick.key === k) || (!!pick.pair && pick.pair.lang === L && pick.pair.key === k));
+function refreshPick(L, k) { if (pickHas(L, k)) { fillPick(); syncFrame(pickItems()); } }
+function pickDirty() {
+  if (!pick) return false;
+  if (nrm($('#pickVal').value) !== savedVal(pick.lang, pick.key)) return true;
+  return !!pick.pair && nrm($('#pairVal').value) !== savedVal(pick.pair.lang, pick.pair.key);
+}
+// есть неподтверждённая правка — спросить, что с ней делать. false — остаться
+async function settlePick() {
+  if (!pickDirty()) return true;
+  const r = await askChoice('Изменения не подтверждены', `Сохранить новый текст вместо «${short(pick.key)}»?`, 'Подтвердить', 'Не сохранять');
+  if (r === 'ok') return savePick();
+  if (r === 'cancel') { discardPick(); return true; }
+  return false;
+}
+async function onPick(m) {
+  if (pick && pick.lang === m.lang && pick.key === m.key) { openTab('text'); return; }
+  if (!(await settlePick())) { if (pick && pick.lang === siteLang) toFrame({ type: 'find', key: pick.key, quiet: true }); return; }
+  pick = { lang: m.lang, key: m.key, section: m.section, pair: m.pair, counter: m.counter, count: m.count || 1 };
+  fillPick(); openTab('text');
+}
+function fillPick() {
+  $('#pickEmpty').hidden = true; $('#pick').hidden = false; $('#findRes').hidden = true;
+  $('#pickLang').textContent = pick.lang === 'en' ? 'EN' : 'RU';
+  $('#pickSec').textContent = SECTIONS[pick.section] || '';
+  $('#pickOrig').textContent = pick.key;
+  $('#pickVal').value = savedVal(pick.lang, pick.key);
+  $('#pickCounter').hidden = !pick.counter;
+  $('#pickMulti').hidden = !(pick.count > 1);
+  $('#pickMulti').textContent = `Такой же текст есть на странице ещё ${pick.count - 1 === 1 ? 'в 1 месте' : 'в ' + (pick.count - 1) + ' местах'} (например, в меню) — он изменится везде.`;
+  const pr = pick.pair;
+  $('#pairBox').hidden = !pr;
+  if (pr) {
+    $('#pairLbl').textContent = pr.lang === 'en' ? 'В английской версии' : 'В русской версии';
+    $('#pairVal').value = savedVal(pr.lang, pr.key);
+    $('#pairOrig').textContent = 'Изначально: ' + pr.key;
+  }
+  updPick();
+  setTimeout(() => {
+    const t = $('#pickVal'); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
+    if (innerWidth <= 1100) $('#pick').scrollIntoView({ block: 'nearest', behavior: 'smooth' });   // панель под сайтом — показываем её
+  }, 30);
+}
+function updPick() {
+  if (!pick) return;
+  const v = nrm($('#pickVal').value), d = pickDirty();
+  const changed = own(SITE[pick.lang], pick.key) || (!!pick.pair && own(SITE[pick.pair.lang], pick.pair.key));
+  const empty = !v || (!!pick.pair && !nrm($('#pairVal').value));
+  $('#pickSave').disabled = !d || empty; $('#pickCancel').disabled = !d;
+  $('#pickChanged').hidden = !changed; $('#pickReset').hidden = !changed;
+  const long = v.length > pick.key.length * 1.5 + 20;
+  $('#pickCount').textContent = long ? `${v.length} симв. — заметно длиннее исходного (${pick.key.length}), проверьте вид на телефоне` : `${v.length} симв.`;
+  $('#pickCount').style.color = long ? '#a46a00' : '';
+  $('#pickErr').hidden = !(d && empty);
+  $('#pickErr').textContent = 'Текст не может быть пустым. Чтобы вернуть исходный, нажмите «Вернуть исходный текст».';
+  $('#pickState').textContent = d ? 'Изменение видно только вам, пока вы его не подтвердите' : (changed ? 'Сохранено, уже на сайте' : 'Как на сайте изначально');
+}
+let pvT = 0;
+function pickItems() {
+  const items = [{ lang: pick.lang, key: pick.key, value: $('#pickVal').value }];
+  if (pick.pair) items.push({ lang: pick.pair.lang, key: pick.pair.key, value: $('#pairVal').value });
+  return items;
+}
+function preview(now) {
+  clearTimeout(pvT);
+  const go = () => { if (pick) toFrame({ type: 'preview', items: pickItems() }); };
+  if (now) go(); else pvT = setTimeout(go, 120);
+}
+const syncFrame = items => toFrame({ type: 'preview', items: items.map(i => ({ lang: i.lang, key: i.key, value: savedVal(i.lang, i.key) })) });
+['#pickVal', '#pairVal'].forEach(id => {
+  $(id).addEventListener('input', () => { updPick(); preview(); });
+  $(id).addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !$('#pickSave').disabled) { e.preventDefault(); savePick(); } });
+});
+async function savePick() {
+  if (!pick) return true;
+  const items = pickItems(), btn = $('#pickSave');
+  busy(btn, true);
+  try {
+    SITE = await api('POST', '/api/site/text', { items });
+    syncFrame(items); updPick(); renderChanges();
+    toast('Сохранено — изменение уже на сайте', 'ok');
+    return true;
+  } catch (e) { toast(e.message, 'err'); return false; }
+  finally { busy(btn, false); }
+}
+function discardPick() {
+  if (!pick) return;
+  $('#pickVal').value = savedVal(pick.lang, pick.key);
+  if (pick.pair) $('#pairVal').value = savedVal(pick.pair.lang, pick.pair.key);
+  syncFrame(pickItems()); updPick();
+}
+$('#pickSave').onclick = () => savePick();
+$('#pickCancel').onclick = () => discardPick();
+$('#pickReset').onclick = async () => {
+  const r = await askChoice('Вернуть исходный текст?', `На сайте снова будет «${short(pick.key, 120)}»${pick.pair ? ' (и исходный перевод)' : ''}. Это можно отменить в «Все правки».`, 'Вернуть', 'Отмена');
+  if (r !== 'ok') return;
+  const items = pickItems().map(i => ({ lang: i.lang, key: i.key, value: '' }));
+  try { SITE = await api('POST', '/api/site/text', { items }); syncFrame(items); fillPick(); renderChanges(); toast('Исходный текст возвращён', 'ok'); }
+  catch (e) { toast(e.message, 'err'); }
+};
+$('#pickClose').onclick = async () => {
+  if (!(await settlePick())) return;
+  pick = null; $('#pick').hidden = true; $('#pickEmpty').hidden = false; toFrame({ type: 'clearSel' });
+};
+
+// поиск текста на странице
+let sfT = 0;
+function search() { const q = nrm($('#siteFind').value); if (q.length < 2) { $('#findRes').hidden = true; return; } toFrame({ type: 'search', q }); }
+$('#siteFind').addEventListener('input', () => { clearTimeout(sfT); sfT = setTimeout(search, 200); });
+$('#siteFind').addEventListener('keydown', e => { if (e.key === 'Escape') { $('#siteFind').value = ''; $('#findRes').hidden = true; } });
+function renderFind(m) {
+  if (nrm(m.q) !== nrm($('#siteFind').value)) return;
+  const box = $('#findRes'); box.hidden = false;
+  box.innerHTML = m.items.length ? m.items.map(it => `<button type="button" data-key="${escH(it.key)}">${escH(short(it.value, 110))}<small>${escH(SECTIONS[it.section] || '')}${it.hidden ? ' · скрыт во вкладке или меню' : ''}${it.value !== it.key ? ' · изменён' : ''}</small></button>`).join('')
+    : `<div class="none">На странице (${siteLang === 'en' ? 'EN' : 'RU'}) такого текста нет</div>`;
+}
+$('#findRes').addEventListener('click', e => { const b = e.target.closest('button[data-key]'); if (b) toFrame({ type: 'find', key: b.dataset.key }); });
+
+// ---------- даты и контакты: у каждого поля своё подтверждение
+function fillSettings(only) {
+  $$('.set').forEach(box => {
+    if (only && box !== only) return;
+    const n = box.dataset.name, inp = $('.input', box);
+    inp.value = SITE.settings[n] || (n === 'deadline' || n === 'telegram' ? '' : SITE.defaults[n]);
+    if (n === 'telegram') inp.placeholder = 'Сейчас: https://t.me/+' + (SITE.settings.phone || SITE.defaults.phone).replace(/\D/g, '');
+    box.dataset.saved = inp.value; updSet(box);
+  });
+}
+function updSet(box) { const ch = $('.input', box).value.trim() !== box.dataset.saved; box.classList.toggle('changed', ch); $('.btn', box).hidden = !ch; }
+async function saveSetting(box) {
+  const n = box.dataset.name, btn = $('.btn', box);
+  busy(btn, true);
+  try {
+    SITE = await api('POST', '/api/site/settings', { name: n, value: $('.input', box).value.trim() });
+    fillSettings(box); if (n === 'phone') fillSettings($('.set[data-name="telegram"]')); renderChanges(); reloadFrame();
+    toast(SITE.names[n] + ': сохранено — уже на сайте', 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+  finally { busy(btn, false); }
+}
+$('#tabSettings').addEventListener('input', e => { const box = e.target.closest('.set'); if (box) updSet(box); });
+$('#tabSettings').addEventListener('click', e => { const b = e.target.closest('.set .btn'); if (b) saveSetting(b.closest('.set')); });
+$('#tabSettings').addEventListener('keydown', e => { const box = e.target.closest('.set'); if (box && e.key === 'Enter' && !$('.btn', box).hidden) { e.preventDefault(); saveSetting(box); } });
+
+// ---------- все правки и история
+function renderChanges() {
+  if (!SITE) return;
+  const q = nrm($('#chSearch').value).toLowerCase(), rows = [];
+  for (const n of Object.keys(SITE.settings)) rows.push({ set: n, k: SITE.names[n] || n, from: setShown(n, ''), v: setShown(n, SITE.settings[n]) });
+  for (const L of ['ru', 'en']) for (const k of Object.keys(SITE[L])) rows.push({ L, k, from: k, v: SITE[L][k] });
+  $('#chCount').textContent = rows.length || '';
+  const list = rows.filter(r => !q || (r.k + ' ' + r.v).toLowerCase().includes(q));
+  $('#chList').innerHTML = list.length ? list.map(r => r.set
+    ? `<div class="ch"><div class="ch-top"><span class="chip st-pub">Контакты</span><span>${escH(r.k)}</span><span class="acts"><button class="link" type="button" data-open-set="${r.set}">Открыть</button></span></div><s>${escH(r.from)}</s><b>${escH(r.v)}</b></div>`
+    : `<div class="ch"><div class="ch-top"><span class="chip">${r.L.toUpperCase()}</span><span class="acts"><button class="link" type="button" data-show="${r.L}" data-key="${escH(r.k)}">Показать</button><button class="link danger" type="button" data-orig="${r.L}" data-key="${escH(r.k)}">Вернуть исходный</button></span></div><s>${escH(r.from)}</s><b>${escH(r.v)}</b></div>`).join('')
+    : `<div class="ch-empty">${rows.length ? 'Ничего не найдено' : 'Правок пока нет — на сайте всё как было изначально.'}</div>`;
+  const undone = new Set(SITE.history.filter(h => h.undo).map(h => h.undo));
+  const canUndo = h => !undone.has(h.id) && (h.kind === 'text' ? (own(SITE[h.lang], h.key) ? SITE[h.lang][h.key] : null) === h.to : (SITE.settings[h.name] || '') === h.to);
+  $('#histList').innerHTML = SITE.history.length ? SITE.history.slice(0, 120).map(h => {
+    const what = h.kind === 'text'
+      ? (([a, c]) => `Текст ${h.lang.toUpperCase()}: <i>«${escH(a)}»</i> → «${escH(c)}»${h.to === null ? ' <i>(исходный)</i>' : ''}`)(diffShort(h.from === null ? h.key : h.from, h.to === null ? h.key : h.to))
+      : `${escH(SITE.names[h.name] || h.name)}: <i>${escH(setShown(h.name, h.from))}</i> → ${escH(setShown(h.name, h.to))}`;
+    return `<div class="hi${undone.has(h.id) ? ' undone' : ''}"><time>${fmtTime(h.at)}${h.undo ? ' · отмена' : ''}${undone.has(h.id) ? ' · отменено' : ''}</time><div class="what">${what}</div>${canUndo(h) ? `<button class="link" type="button" data-revert="${h.id}">Отменить</button>` : ''}</div>`;
+  }).join('') : '<div class="ch-empty">Здесь появится каждое подтверждённое изменение.</div>';
+}
+$('#chSearch').addEventListener('input', renderChanges);
+$('#tabChanges').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.openSet) { openTab('settings'); const box = $(`.set[data-name="${b.dataset.openSet}"]`); box.scrollIntoView({ block: 'nearest' }); $('.input', box).focus(); return; }
+  if (b.dataset.show) {
+    if (!(await settlePick())) return;
+    if (b.dataset.show !== siteLang) { pendingFind = b.dataset.key; toFrame({ type: 'lang', lang: b.dataset.show }); }
+    else toFrame({ type: 'find', key: b.dataset.key });
+    return;
+  }
+  if (b.dataset.orig) {
+    const items = [{ lang: b.dataset.orig, key: b.dataset.key, value: '' }];
+    try { SITE = await api('POST', '/api/site/text', { items }); syncFrame(items); renderChanges(); refreshPick(items[0].lang, items[0].key); toast('Исходный текст возвращён', 'ok'); }
+    catch (er) { toast(er.message, 'err'); }
+    return;
+  }
+  if (b.dataset.revert) {
+    const h = SITE.history.find(x => x.id === b.dataset.revert);
+    try {
+      SITE = await api('POST', '/api/site/revert', { id: b.dataset.revert });
+      renderChanges();
+      if (h && h.kind === 'setting') { fillSettings(); reloadFrame(); }
+      if (h && h.kind === 'text') { syncFrame([{ lang: h.lang, key: h.key }]); refreshPick(h.lang, h.key); }
+      toast('Правка отменена', 'ok');
+    } catch (er) { toast(er.message, 'err'); }
+  }
+});

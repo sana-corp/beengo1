@@ -9,6 +9,7 @@
 <meta name="description" content="Beengo Study помогает абитуриентам из СНГ поступить в топовые университеты Китая: подбор программ, документы, гранты.">
 <link rel="preload" as="image" href="assets/alsu-hero-1100.webp" imagesrcset="assets/alsu-hero-800.webp 800w, assets/alsu-hero-1100.webp 1100w, assets/alsu-hero.webp 1558w" imagesizes="(max-width:680px) 360px, (max-width:980px) 560px, 640px" fetchpriority="high">
 <link rel="icon" href="assets/logo.svg">
+<link rel="preload" href="/data/site-texts.js" as="script">
 <link rel="preload" as="font" type="font/woff2" href="assets/fonts/onest-cyrillic.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="assets/fonts/onest-latin.woff2" crossorigin>
 <style>
@@ -3283,6 +3284,8 @@ html.dd-on .wa-float,html.cpk-on .wa-float{opacity:0!important;pointer-events:no
   </form>
 </div>
 
+<script src="/data/site-texts.js"></script>
+<script src="assets/texts.js?v=2"></script>
 <script>
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 // меню
@@ -3437,7 +3440,7 @@ $$('.why-grid,.prog-grid,.fin-grid,.doc-grid,.steps,.ab-cards,.art-grid,.qa,.sta
   $$('.tel-code,#dlCode').forEach(sel=>{const o=[...sel.options].find(o=>o.textContent.trim().startsWith(flag));if(o)sel.value=o.value,o.selected=true});})();
 
 // Заголовки секций: разбиваем на слова для анимации
-(()=>{$$('.h2').forEach(h=>{if(h.querySelector('.pill,.ph1,img,svg'))return;
+(()=>{$$('.h2').forEach(h=>{if(window.BEENGO_EDIT||h.querySelector('.pill,.ph1,img,svg'))return;
   const walk=n=>{[...n.childNodes].forEach(c=>{if(c.nodeType===3){const parts=c.textContent.split(/(\s+)/);const f=document.createDocumentFragment();
       parts.forEach(t=>{if(!t)return;if(/^\s+$/.test(t)){f.appendChild(document.createTextNode(t));return}const sp=document.createElement('span');sp.className='w';sp.textContent=t;f.appendChild(sp)});c.replaceWith(f)}
     else if(c.nodeType===1&&c.tagName!=='BR')walk(c)})};walk(h);$$('.w',h).forEach((w,i)=>w.style.setProperty('--wi',i));});
@@ -3522,7 +3525,7 @@ addEventListener('resize',posArrows);addEventListener('load',posArrows);setTimeo
 
 // дней до закрытия приёма на грант
 (()=>{const D=$('#urgD');if(!D)return;const H=$('#urgH'),M=$('#urgM'),S=$('#urgS');
-  const end=()=>{const now=new Date();let e=new Date(now.getFullYear(),2,31,23,59,59);if(now>e)e=new Date(now.getFullYear()+1,2,31,23,59,59);return e};
+  const end=()=>{if(window.BEENGO_DEADLINE)return window.BEENGO_DEADLINE;const now=new Date();let e=new Date(now.getFullYear(),2,31,23,59,59);if(now>e)e=new Date(now.getFullYear()+1,2,31,23,59,59);return e};
   const set=(el,v)=>{v=String(v).padStart(2,'0');if(el.textContent!==v){el.textContent=v;el.classList.remove('tick');void el.offsetWidth;el.classList.add('tick')}};
   const t=()=>{let s=Math.max(0,Math.floor((end()-new Date())/1000));set(D,Math.floor(s/86400));s%=86400;set(H,Math.floor(s/3600));s%=3600;set(M,Math.floor(s/60));set(S,s%60)};
   t();setInterval(t,1000);})();
@@ -3590,7 +3593,7 @@ const show=i=>{si=(i+stories.length)%stories.length;const s=stories[si],card=$('
 $('#story').style.transition='opacity .2s';
 $('.arrow.prev').onclick=()=>show(si-1);$('.arrow.next').onclick=()=>show(si+1);
 </script>
-<script src="assets/i18n.js"></script>
+<script src="assets/i18n.js?v=2"></script>
 <script src="assets/phone-country.js"></script>
 </body>
 </html>

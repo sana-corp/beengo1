@@ -206,24 +206,31 @@ const fixText=(root,to)=>{
 const split=h=>{const walk=n=>{[...n.childNodes].forEach(c=>{if(c.nodeType===3){const parts=c.textContent.split(/(\s+)/);const f=document.createDocumentFragment();
   parts.forEach(t=>{if(!t)return;if(/^\s+$/.test(t)){f.appendChild(document.createTextNode(t));return}const sp=document.createElement('span');sp.className='w';sp.textContent=t;f.appendChild(sp)});c.replaceWith(f)}
   else if(c.nodeType===1&&c.tagName!=='BR')walk(c)})};walk(h);[...h.querySelectorAll('.w')].forEach((w,i)=>w.style.setProperty('--wi',i))};
-const heads=[...document.querySelectorAll('.h2')].filter(h=>h.querySelector('.w')).map(h=>{
-  const c=h.cloneNode(true);c.querySelectorAll('br').forEach(b=>b.replaceWith(' '));const key=norm(c.textContent);
-  h.classList.add('wsplit');return {h,ru:h.innerHTML,en:H2[key]}}).filter(x=>x.en);
-const setHeads=to=>heads.forEach(x=>{if(to==='en'){const t=document.createElement('div');t.innerHTML=x.en;split(t);x.h.innerHTML=t.innerHTML}else x.h.innerHTML=x.ru});
+// ключ заголовка — его исходный текст (texts.js сохраняет его до правок из админки)
+const TX=()=>window.beengoTexts;
+// русский заголовок запоминаем без правок из админки — они наложатся заново после переключения
+if(TX())TX().revert();
+const heads=[...document.querySelectorAll('.h2')].map(h=>{
+  const c=h.cloneNode(true);c.querySelectorAll('br').forEach(b=>b.replaceWith(' '));const key=h.dataset.baseKey||norm(c.textContent);
+  return {h,key,split:!!h.querySelector('.w'),ru:h.innerHTML,en:H2[key]}}).filter(x=>x.en);
+heads.forEach(x=>x.h.classList.add('wsplit'));
+if(TX())TX().apply('ru');
+const setHeads=to=>heads.forEach(x=>{if(to==='en'){const t=document.createElement('div');t.innerHTML=x.en;if(TX())TX().applyTo(t,'en');if(x.split)split(t);x.h.innerHTML=t.innerHTML}else x.h.innerHTML=x.ru});
 const TITLE={ru:document.title,en:'Beengo Study — admission to Chinese universities'};
 const mo=new MutationObserver(ms=>{if(lang!=='en')return;ms.forEach(m=>{if(m.type==='characterData')fixText(m.target,'en');else m.addedNodes.forEach(n=>fixText(n,'en'))})});
-const apply=to=>{if(to===lang)return;lang=to;mo.disconnect();
+const apply=to=>{if(to===lang)return;lang=to;mo.disconnect();if(TX())TX().revert();
   document.documentElement.lang=to;document.title=TITLE[to];
   // картинки с текстом: в английской версии — английские варианты (атрибут data-en-src)
   document.querySelectorAll('a[data-en-href]').forEach(a=>{if(!a.dataset.ruHref)a.dataset.ruHref=a.getAttribute('href');const h=to==='en'?a.dataset.enHref:a.dataset.ruHref;if(a.getAttribute('href')!==h)a.setAttribute('href',h)});
   document.querySelectorAll('source[data-en-srcset]').forEach(so=>{if(!so.dataset.ruSrcset)so.dataset.ruSrcset=so.getAttribute('srcset');const s=to==='en'?so.dataset.enSrcset:so.dataset.ruSrcset;if(so.getAttribute('srcset')!==s)so.setAttribute('srcset',s)});
-  document.querySelectorAll('img[data-en-src]').forEach(im=>{if(!im.dataset.ruSrc)im.dataset.ruSrc=im.getAttribute('src');const s=to==='en'?im.dataset.enSrc:im.dataset.ruSrc;if(im.getAttribute('src')!==s)im.setAttribute('src',s)});fixText(document.body,to);setHeads(to);
+  document.querySelectorAll('img[data-en-src]').forEach(im=>{if(!im.dataset.ruSrc)im.dataset.ruSrc=im.getAttribute('src');const s=to==='en'?im.dataset.enSrc:im.dataset.ruSrc;if(im.getAttribute('src')!==s)im.setAttribute('src',s)});fixText(document.body,to);setHeads(to);if(TX())TX().apply(to);
   document.querySelectorAll('.lang button').forEach(b=>b.classList.toggle('on',(b.textContent.trim()==='eng')===(to==='en')));
   if(to==='en')mo.observe(document.body,{subtree:true,childList:true,characterData:true});
-  try{localStorage.setItem('beengo-lang',to)}catch(e){}
+  if(!window.BEENGO_EDIT)try{localStorage.setItem('beengo-lang',to)}catch(e){}
   document.querySelectorAll('a[href]').forEach(a=>{const h=a.getAttribute('href');const m=h.match(/^(articles?\.html)(\?lang=en)?(#.*)?$/);if(m)a.setAttribute('href',m[1]+(to==='en'?'?lang=en':'')+(m[3]||''))});
   dispatchEvent(new Event('resize'))};
 window.beengoLang=()=>lang;
+window.beengoI18n={EN,H2,apply:to=>apply(to)};
 document.querySelectorAll('.lang button').forEach(b=>b.onclick=()=>apply(b.textContent.trim()==='eng'?'en':'ru'));
 let saved=null;try{saved=new URLSearchParams(location.search).get('lang')||localStorage.getItem('beengo-lang')}catch(e){}
 if(saved==='en')apply('en');

@@ -15,7 +15,7 @@
   <form class="login-box" id="loginForm">
     <img src="/assets/logo.svg" alt="beengo" class="login-logo">
     <h1>Админ-панель</h1>
-    <p>Войдите, чтобы управлять статьями сайта.</p>
+    <p>Войдите, чтобы управлять статьями и текстами сайта.</p>
     <label>Логин<input name="user" autocomplete="username" required></label>
     <label>Пароль<input name="pass" type="password" autocomplete="current-password" required></label>
     <div class="login-err" id="loginErr" hidden></div>
@@ -29,6 +29,7 @@
     <div class="side-top"><img src="/assets/logo.svg" alt="beengo"><span>Админ-панель</span></div>
     <nav class="side-nav">
       <a href="#/" class="on" data-nav="list"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>Статьи</a>
+      <a href="#/site" data-nav="site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Редактор сайта</a>
       <a href="/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>Открыть сайт</a>
     </nav>
     <div class="side-user"><span class="ava" id="ava">A</span><span id="userName">admin</span><button class="link" id="logout" type="button">Выйти</button></div>
@@ -154,6 +155,108 @@
         <button class="btn primary" id="btnPublish" type="button"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>Опубликовать</button>
       </div>
     </section>
+
+    <!-- редактор сайта -->
+    <section class="view" id="viewSite" hidden>
+      <div class="site-head">
+        <div>
+          <div class="crumbs">Сайт <i>/</i> Главная страница</div>
+          <h1>Редактор сайта</h1>
+        </div>
+        <div class="site-tools">
+          <div class="seg" id="siteLang" title="Язык сайта"><button class="on" data-l="ru" type="button">RU</button><button data-l="en" type="button">EN</button></div>
+          <div class="seg" id="siteMode"><button class="on" data-m="edit" type="button" title="Нажмите на текст на сайте, чтобы изменить его"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Выбор текста</button><button data-m="browse" type="button" title="Кнопки, вкладки и меню сайта работают как обычно — чтобы добраться до скрытого текста"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></svg>Листать</button></div>
+          <div class="seg" id="siteDev"><button class="on" data-w="1440" type="button" title="Компьютер"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button><button data-w="820" type="button" title="Планшет"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M11 18h2"/></svg></button><button data-w="390" type="button" title="Телефон"><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button></div>
+          <button class="btn ghost" id="siteReload" type="button" title="Обновить страницу"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+        </div>
+      </div>
+
+      <div class="site-grid">
+        <div class="frame-wrap" id="frameWrap">
+          <iframe id="siteFrame" title="Сайт в режиме редактирования"></iframe>
+          <div class="frame-load" id="frameLoad">Загружаем сайт…</div>
+        </div>
+
+        <aside class="site-panel">
+          <div class="seg tabs" id="siteTabs"><button class="on" data-t="text" type="button">Текст</button><button data-t="settings" type="button">Даты и контакты</button><button data-t="changes" type="button">Все правки <small id="chCount"></small></button></div>
+
+          <!-- выбранный текст -->
+          <div class="tab" id="tabText">
+            <div class="find">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+              <input class="input" id="siteFind" placeholder="Найти текст на странице" autocomplete="off">
+            </div>
+            <div class="find-res" id="findRes" hidden></div>
+
+            <div class="pick-empty" id="pickEmpty">
+              <div class="pe-ico"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></svg></div>
+              <b>Нажмите на любой текст на сайте</b>
+              <p>Он откроется здесь. Исправьте его — изменение сразу видно на странице. Чтобы оно появилось у всех посетителей, нажмите «Подтвердить изменения».</p>
+              <ul>
+                <li>Текст во вкладках, меню и окнах: включите «Листать», откройте нужное место и вернитесь в «Выбор текста». Или найдите текст поиском выше.</li>
+                <li>Английская версия — переключатель <b>EN</b> сверху.</li>
+                <li>Дата приёма, телефон и ссылки — во вкладке «Даты и контакты».</li>
+              </ul>
+            </div>
+
+            <div class="pick" id="pick" hidden>
+              <div class="pick-meta"><span class="chip" id="pickLang">RU</span><span class="pick-sec" id="pickSec"></span><span class="chip st-draft" id="pickChanged" hidden>изменён</span><button class="link pick-close" id="pickClose" type="button" title="Закрыть">✕</button></div>
+              <div class="lbl">Было на сайте изначально</div>
+              <div class="orig" id="pickOrig"></div>
+              <div class="hint warn" id="pickMulti" hidden></div>
+              <label class="field"><span class="lbl"><span id="pickValLbl">Станет</span> <em id="pickCount"></em></span>
+                <textarea class="input" id="pickVal" rows="4" maxlength="3000"></textarea></label>
+              <div class="hint warn" id="pickCounter" hidden>Это число на сайте «набегает» анимацией. Пишите в том же виде, например 98%, 7+ лет или Более 50.</div>
+              <label class="field" id="pairBox" hidden><span class="lbl"><span id="pairLbl">В английской версии</span> <em>можно не менять</em></span>
+                <textarea class="input" id="pairVal" rows="3" maxlength="3000"></textarea>
+                <span class="hint" id="pairOrig"></span></label>
+              <div class="pick-err" id="pickErr" hidden></div>
+              <div class="pick-acts">
+                <button class="btn primary" id="pickSave" type="button" disabled><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>Подтвердить изменения</button>
+                <button class="btn ghost" id="pickCancel" type="button" disabled>Отменить</button>
+              </div>
+              <div class="pick-foot"><span class="hint" id="pickState"></span><button class="link danger" id="pickReset" type="button" hidden>Вернуть исходный текст</button></div>
+            </div>
+          </div>
+
+          <!-- даты и контакты -->
+          <div class="tab" id="tabSettings" hidden>
+            <p class="hint top">Каждое поле подтверждается отдельно. После подтверждения изменение сразу появляется на сайте.</p>
+            <div class="set" data-name="deadline">
+              <div class="lbl">Дата окончания приёма на грант</div>
+              <div class="set-row"><input class="input" type="date"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+              <div class="hint">Таймер в блоке заявки и все «31 марта» на сайте (RU и EN). Если пусто — 31 марта каждого года.</div>
+            </div>
+            <div class="set" data-name="phone">
+              <div class="lbl">Телефон</div>
+              <div class="set-row"><input class="input" inputmode="tel" placeholder="+86 130 7304 4160"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+              <div class="hint">Пишите так, как он должен выглядеть на сайте. Меняет номер в шапке и подвале, кнопки WhatsApp, звонка и Telegram.</div>
+            </div>
+            <div class="set" data-name="instagramRu">
+              <div class="lbl">Instagram — русская версия</div>
+              <div class="set-row"><input class="input" type="url" placeholder="https://www.instagram.com/…"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+            </div>
+            <div class="set" data-name="instagramEn">
+              <div class="lbl">Instagram — английская версия</div>
+              <div class="set-row"><input class="input" type="url" placeholder="https://www.instagram.com/…"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+            </div>
+            <div class="set" data-name="telegram">
+              <div class="lbl">Telegram</div>
+              <div class="set-row"><input class="input" type="url" placeholder="https://t.me/…" id="tgInput"><button class="btn primary sm" type="button" hidden>Подтвердить</button></div>
+              <div class="hint">Если пусто — Telegram открывается по номеру телефона.</div>
+            </div>
+          </div>
+
+          <!-- все правки и история -->
+          <div class="tab" id="tabChanges" hidden>
+            <input class="input" id="chSearch" placeholder="Поиск по правкам" autocomplete="off">
+            <div class="ch-list" id="chList"></div>
+            <div class="lbl hist-lbl">История изменений</div>
+            <div class="hist" id="histList"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
   </main>
 
   <!-- помощник -->
@@ -186,7 +289,7 @@
     <h3 id="dlgTitle"></h3>
     <p id="dlgText"></p>
     <input class="input" id="dlgInput">
-    <div class="row end"><button class="btn ghost" value="cancel" type="submit" formnovalidate>Отмена</button><button class="btn primary" value="ok" type="submit" id="dlgOk">ОК</button></div>
+    <div class="row end"><button class="btn ghost" value="cancel" type="submit" formnovalidate id="dlgNo">Отмена</button><button class="btn primary" value="ok" type="submit" id="dlgOk">ОК</button></div>
   </form>
 </dialog>
 
