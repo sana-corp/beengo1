@@ -117,7 +117,7 @@ async function boot() {
   try { ME = await api('GET', '/api/me'); } catch { return showLogin(); }
   $('#login').hidden = true; $('#app').hidden = false;
   $('#userName').textContent = ME.user; $('#ava').textContent = (ME.user[0] || 'A').toUpperCase();
-  aiInit(); route(); setBadge(ME.newLeads);
+  aiInit(); route(); crmWarn(ME.crm);
 }
 
 // ---------- маршруты
@@ -127,7 +127,6 @@ async function route() {
   const h = location.hash;
   const m = h.match(/^#\/edit\/([a-z0-9-]+)/);
   if (h === '#/site') return showSite();
-  if (h === '#/leads') return showLeads();
   if (h === '#/new') return openEditor(null);
   if (m) return openEditor(m[1]);
   showList();
@@ -143,7 +142,7 @@ addEventListener('hashchange', () => {
 });
 function leaveGuard() { return false; }
 addEventListener('beforeunload', e => { if (editorDirty || pickDirty()) { e.preventDefault(); e.returnValue = ''; } });
-function hideViews() { ['#viewList', '#viewEdit', '#viewSite', '#viewLeads'].forEach(v => { $(v).hidden = true; }); $('#app').classList.remove('site-mode', 'leads-mode'); }
+function hideViews() { ['#viewList', '#viewEdit', '#viewSite'].forEach(v => { $(v).hidden = true; }); $('#app').classList.remove('site-mode'); }
 function setNav(n) { $$('.side-nav a[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === n)); }
 
 // ---------- список статей
@@ -742,115 +741,12 @@ $('#tabChanges').addEventListener('click', async e => {
   }
 });
 
-// ---------- заявки с сайта
-let LEADS = null, leadF = 'all';
-const ST = { new: 'Новая', work: 'В работе', done: 'Готово' };
-function setBadge(n) { const b = $('#leadBadge'); b.textContent = n > 99 ? '99+' : String(n || ''); b.hidden = !n; }
-async function showLeads() {
-  hideViews(); $('#viewLeads').hidden = false; $('#app').classList.add('leads-mode'); setNav('leads');
-  document.title = 'Заявки — админ-панель';
-  await loadLeads();
+// ---------- заявки с сайта уходят в CRM; здесь только предупреждение, если они не доходят
+function crmWarn(c) {
+  const w = $('#crmWarn'); if (!c) return;
+  let t = '';
+  if (!c.on) t = c.waiting ? `<b>CRM не подключена.</b> С сайта пришло заявок: ${c.waiting}. Они сохранены на сервере и уйдут в CRM, как только в настройках сервера появится адрес CRM (CRM_URL).` : '';
+  else if (c.waiting) t = `<b>${c.waiting} ${c.waiting === 1 ? 'заявка не дошла' : 'заявки не дошли'} до CRM.</b> ${escH(c.last && c.last.error || '')}. Заявки сохранены на сервере и отправляются повторно каждые 5 минут.`;
+  w.innerHTML = t; w.hidden = !t;
 }
-async function loadLeads(quiet) {
-  try { LEADS = await api('GET', '/api/leads'); }
-  catch (e) { if (!quiet) toast(e.message, 'err'); return; }
-  setBadge(LEADS.counts.new);
-  if (!$('#viewLeads').hidden && !(document.activeElement && document.activeElement.closest('#leads'))) { renderTg(); renderLeads(); }
-}
-// новые заявки проверяем раз в минуту
-setInterval(() => { if (ME && !$('#app').hidden) loadLeads(true); }, 60000);
-function renderTg() {
-  const c = LEADS.config || {}, card = $('#tgCard');
-  card.classList.toggle('ok', !!(LEADS.telegram && c.chat)); card.classList.toggle('warn', !(LEADS.telegram && c.chat));
-  if (!LEADS.telegram) {
-    $('#tgTitle').textContent = 'Телеграм-бот не подключён';
-    $('#tgSub').textContent = 'Заявки сохраняются здесь. Чтобы они сразу приходили менеджерам в Телеграм, добавьте токен бота (TELEGRAM_BOT_TOKEN) в настройки сервера.';
-    $('#tgSetup').hidden = true; $('#tgBox').hidden = true; return;
-  }
-  $('#tgSetup').hidden = false;
-  if (c.chat) { $('#tgTitle').textContent = 'Заявки приходят в Телеграм'; $('#tgSub').textContent = `Чат «${c.title || c.chat}». Каждая новая заявка сразу отправляется туда.`; $('#tgSetup').textContent = 'Изменить'; }
-  else { $('#tgTitle').textContent = 'Выберите, куда присылать заявки'; $('#tgSub').textContent = 'Пока заявки сохраняются только здесь. Настройте чат менеджеров в Телеграме — это займёт минуту.'; $('#tgSetup').textContent = 'Настроить'; }
-  $('#tgOff').hidden = !c.chat;
-}
-$('#tgSetup').onclick = () => { $('#tgBox').hidden = !$('#tgBox').hidden; $('#tgChats').innerHTML = ''; };
-$('#tgFind').onclick = async () => {
-  const b = $('#tgFind'); busy(b, true);
-  try {
-    const r = await api('GET', '/api/leads/chats');
-    $('#tgBot').textContent = '@' + r.bot;
-    const ico = { group: 'группа', supergroup: 'группа', channel: 'канал', private: 'личные сообщения' };
-    $('#tgChats').innerHTML = r.chats.length ? r.chats.map(c => `<button type="button" data-chat="${escH(c.id)}" data-title="${escH(c.title)}"><b>${escH(c.title)}</b><small>${ico[c.type] || c.type}</small></button>`).join('')
-      : `<div class="none">Бот @${escH(r.bot)} пока не видит ни одного чата. Добавьте его в группу и напишите там сообщение, затем нажмите «Найти чаты» ещё раз.</div>`;
-  } catch (e) { toast(e.message, 'err'); }
-  finally { busy(b, false); }
-};
-$('#tgChats').addEventListener('click', async e => {
-  const b = e.target.closest('button[data-chat]'); if (!b) return;
-  busy(b, true);
-  try { LEADS = await api('POST', '/api/leads/config', { chat: b.dataset.chat, title: b.dataset.title }); $('#tgBox').hidden = true; renderTg(); toast(`Готово: заявки будут приходить в «${b.dataset.title}». Туда отправлено проверочное сообщение.`, 'ok'); }
-  catch (er) { toast(er.message, 'err'); busy(b, false); }
-});
-$('#tgOff').onclick = async () => {
-  if ((await askChoice('Отключить отправку в Телеграм?', 'Заявки будут сохраняться только здесь, в админке.', 'Отключить', 'Отмена')) !== 'ok') return;
-  try { LEADS = await api('POST', '/api/leads/config', { chat: '' }); $('#tgBox').hidden = true; renderTg(); } catch (e) { toast(e.message, 'err'); }
-};
-$('#leadFilter').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; leadF = b.dataset.s; segOn('leadFilter', 's', leadF); renderLeads(); });
-$('#leadSearch').addEventListener('input', () => renderLeads());
-function renderLeads() {
-  if (!LEADS) return;
-  const c = LEADS.counts;
-  $$('#leadFilter button').forEach(b => { $('small', b).textContent = c[b.dataset.s] || ''; });
-  $('#leadsCsv').href = '/api/leads.csv' + (leadF === 'all' ? '' : '?status=' + leadF);
-  const q = nrm($('#leadSearch').value).toLowerCase(), qd = q.replace(/\D/g, '');
-  const list = LEADS.items.filter(l => (leadF === 'all' || l.status === leadF) && (!q
-    || (l.name + ' ' + l.telegram + ' ' + l.message + ' ' + (l.note || '')).toLowerCase().includes(q) || (qd.length >= 3 && l.phone.replace(/\D/g, '').includes(qd))));
-  const Q = LEADS.quiz;
-  $('#leads').innerHTML = list.length ? list.map(l => {
-    const d = l.phone.replace(/\D/g, '');
-    const contacts = [
-      l.phone ? `<a class="wa" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp ${escH(l.phone)}</a><a href="tel:+${d}">Позвонить</a>` : '',
-      l.telegram ? `<a class="tg" href="https://t.me/${escH(l.telegram)}" target="_blank" rel="noopener">Телеграм @${escH(l.telegram)}</a>` : '',
-    ].join('');
-    const info = [];
-    if (l.form === 'checklist') info.push(`<span><b>Чек-лист прислать в:</b> ${l.channel === 'tg' ? 'Телеграм' : 'WhatsApp'}</span>`);
-    if (l.program) info.push(`<span><b>Программа:</b> ${escH(l.program)}</span>`);
-    for (const k in l.quiz) if (Q[k]) info.push(`<span><b>${escH(Q[k][0])}:</b> ${escH(Q[k][1][l.quiz[k]] || '')}</span>`);
-    if (l.lang === 'en') info.push('<span><b>Версия сайта:</b> английская</span>');
-    const tgs = l.tg ? (l.tg.sent ? '<span class="lc-tg">✓ отправлено в Телеграм</span>' : `<span class="lc-tg bad" title="${escH(l.tg.error || '')}">не отправлено в Телеграм</span>`) : '';
-    return `<div class="lead-card st-${l.status}" data-id="${l.id}">
-      <div class="lc-top"><span class="lc-name">${escH(l.name || 'Без имени')}</span><span class="lc-form">${escH(LEADS.forms[l.form] || '')}</span><span class="lc-time">· ${fmtTime(l.at)}</span></div>
-      <div class="lc-contacts">${contacts}</div>
-      ${info.length ? `<div class="lc-info">${info.join('')}</div>` : ''}
-      ${l.message ? `<div class="lc-msg">${escH(l.message)}</div>` : ''}
-      <textarea class="lc-note" rows="1" placeholder="Заметка менеджера (видно только в админке)">${escH(l.note || '')}</textarea>
-      <div class="lc-side">
-        <select class="s-${l.status}" data-status>${Object.entries(ST).map(([k, v]) => `<option value="${k}"${k === l.status ? ' selected' : ''}>${v}</option>`).join('')}</select>
-        ${tgs}
-        <span class="lc-acts">${l.tg && !l.tg.sent && LEADS.telegram && LEADS.config.chat ? '<button class="link" type="button" data-resend>Отправить в Телеграм</button>' : ''}<button class="link danger" type="button" data-del-lead>Удалить</button></span>
-      </div>
-    </div>`;
-  }).join('') : `<div class="empty">${LEADS.items.length ? 'Ничего не найдено' : 'Заявок пока нет. Как только кто-то заполнит форму на сайте, она появится здесь.'}</div>`;
-}
-async function leadAction(id, body) {
-  const r = await api('POST', '/api/leads/' + id, body);
-  LEADS = Object.assign(LEADS, r); setBadge(LEADS.counts.new);
-  return r;
-}
-$('#leads').addEventListener('change', async e => {
-  const card = e.target.closest('.lead-card'); if (!card) return;
-  try {
-    if (e.target.matches('[data-status]')) { await leadAction(card.dataset.id, { status: e.target.value }); renderLeads(); }
-    if (e.target.matches('.lc-note')) { await leadAction(card.dataset.id, { note: e.target.value }); toast('Заметка сохранена', 'ok'); }
-  } catch (er) { toast(er.message, 'err'); }
-});
-$('#leads').addEventListener('click', async e => {
-  const card = e.target.closest('.lead-card'); if (!card) return;
-  if (e.target.closest('[data-del-lead]')) {
-    if ((await askChoice('Удалить заявку?', 'Она пропадёт из списка навсегда.', 'Удалить', 'Отмена')) !== 'ok') return;
-    try { LEADS = Object.assign(LEADS, await api('DELETE', '/api/leads/' + card.dataset.id)); setBadge(LEADS.counts.new); renderLeads(); } catch (er) { toast(er.message, 'err'); }
-  }
-  if (e.target.closest('[data-resend]')) {
-    try { const r = await leadAction(card.dataset.id, { resend: true }); renderLeads(); toast(r.lead.tg && r.lead.tg.sent ? 'Отправлено в Телеграм' : (r.lead.tg && r.lead.tg.error) || 'Не отправлено', r.lead.tg && r.lead.tg.sent ? 'ok' : 'err'); }
-    catch (er) { toast(er.message, 'err'); }
-  }
-});
+setInterval(async () => { if (!ME || $('#app').hidden) return; try { ME = await api('GET', '/api/me'); crmWarn(ME.crm); } catch {} }, 120000);

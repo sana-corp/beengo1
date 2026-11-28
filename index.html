@@ -3300,7 +3300,7 @@ html.dd-on .wa-float,html.cpk-on .wa-float{opacity:0!important;pointer-events:no
 
 <script src="/data/site-texts.js"></script>
 <script src="assets/texts.js?v=3"></script>
-<script src="assets/counters.js?v=1"></script>
+<script src="assets/counters.js?v=2"></script>
 <script>
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 // меню
@@ -3575,13 +3575,14 @@ $$('[data-open]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();
   modal.classList.add('show');nav.classList.remove('open')}));
 modal.addEventListener('click',e=>{if(e.target===modal||e.target.closest('[data-close]'))modal.classList.remove('show')});
 addEventListener('keydown',e=>{if(e.key==='Escape')modal.classList.remove('show')});
-// формы: заявки уходят в админку — там они сохраняются и сразу приходят менеджерам в Телеграм
+// формы: заявки уходят на сервер сайта, а он передаёт их в CRM (если CRM недоступна — повторяет, пока не примет)
 const isEn=()=>!!(window.beengoLang&&beengoLang()==='en');
 const T0=Date.now();
+const ss=k=>{try{return sessionStorage.getItem(k)||''}catch(e){return ''}};
 const sendLead=data=>{
   const ctl=window.AbortController?new AbortController():null;const tm=setTimeout(()=>ctl&&ctl.abort(),15000);
   return fetch('/api/lead',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl&&ctl.signal,
-    body:JSON.stringify(Object.assign({lang:isEn()?'en':'ru',t:Date.now()-T0},data))})
+    body:JSON.stringify(Object.assign({lang:isEn()?'en':'ru',t:Date.now()-T0,page:location.href.split('#')[0],referrer:ss('beengo-ref'),utm:JSON.parse(ss('beengo-utm')||'{}')},data))})
     .then(r=>r.json().catch(()=>({})).then(j=>{clearTimeout(tm);if(!r.ok||!j.ok)throw Object.assign(new Error(j.error||''),{server:1});return j}))
     .catch(e=>{clearTimeout(tm);throw e})};
 // не получилось отправить — говорим об этом и даём WhatsApp, чтобы заявка не потерялась

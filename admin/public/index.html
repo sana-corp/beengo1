@@ -28,7 +28,6 @@
   <aside class="side">
     <div class="side-top"><img src="/assets/logo.svg" alt="beengo"><span>Админ-панель</span></div>
     <nav class="side-nav">
-      <a href="#/leads" data-nav="leads"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>Заявки<b class="nav-badge" id="leadBadge" hidden></b></a>
       <a href="#/" class="on" data-nav="list"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>Статьи</a>
       <a href="#/site" data-nav="site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Редактор сайта</a>
       <a href="/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>Открыть сайт</a>
@@ -37,6 +36,7 @@
   </aside>
 
   <main class="main">
+    <div class="crm-warn" id="crmWarn" hidden></div>
     <!-- список -->
     <section class="view" id="viewList">
       <div class="crumbs">Контент <i>/</i> Статьи</div>
@@ -155,36 +155,6 @@
         <button class="btn" id="btnPreview" type="button"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Предпросмотр на сайте</button>
         <button class="btn primary" id="btnPublish" type="button"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>Опубликовать</button>
       </div>
-    </section>
-
-    <!-- заявки -->
-    <section class="view" id="viewLeads" hidden>
-      <div class="crumbs">Сайт <i>/</i> Заявки</div>
-      <div class="list-head">
-        <h1>Заявки</h1>
-        <a class="btn" id="leadsCsv" href="/api/leads.csv" download><svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Скачать таблицу</a>
-      </div>
-
-      <div class="tg-card" id="tgCard">
-        <div class="tg-ico"><svg viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg></div>
-        <div class="tg-txt"><b id="tgTitle">Заявки в Телеграм</b><small id="tgSub"></small></div>
-        <button class="btn" id="tgSetup" type="button">Настроить</button>
-      </div>
-      <div class="tg-setup" id="tgBox" hidden>
-        <ol>
-          <li>Добавьте бота <b id="tgBot">вашего бота</b> в группу менеджеров (или просто напишите боту в личные сообщения «/start»).</li>
-          <li>Напишите в этой группе любое сообщение.</li>
-          <li>Нажмите «Найти чаты» и выберите нужный — туда придёт проверочное сообщение.</li>
-        </ol>
-        <div class="row"><button class="btn primary" id="tgFind" type="button">Найти чаты</button><button class="btn ghost" id="tgOff" type="button" hidden>Отключить отправку</button></div>
-        <div class="tg-chats" id="tgChats"></div>
-      </div>
-
-      <div class="list-tools">
-        <div class="seg" id="leadFilter"><button class="on" data-s="all">Все <small></small></button><button data-s="new">Новые <small></small></button><button data-s="work">В работе <small></small></button><button data-s="done">Готово <small></small></button></div>
-        <input class="input search" id="leadSearch" placeholder="Поиск по имени, телефону, нику">
-      </div>
-      <div class="leads" id="leads"></div>
     </section>
 
     <!-- редактор сайта -->

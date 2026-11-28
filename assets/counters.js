@@ -3,6 +3,14 @@
    Если номера не указаны, ничего не подключается. В редакторе и предпросмотре админки визиты не считаются. */
 (() => {
   if (/[?&](edit|preview)=1/.test(location.search)) return;
+  // рекламные метки (utm_…) и откуда пришёл человек — запоминаем на время визита, они уйдут в CRM вместе с заявкой
+  try {
+    const q = new URLSearchParams(location.search), utm = {};
+    ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'].forEach(k => { if (q.get(k)) utm[k] = q.get(k).slice(0, 200); });
+    if (Object.keys(utm).length) sessionStorage.setItem('beengo-utm', JSON.stringify(utm));
+    const ref = document.referrer;
+    if (ref && !sessionStorage.getItem('beengo-ref') && new URL(ref).host !== location.host) sessionStorage.setItem('beengo-ref', ref.slice(0, 300));
+  } catch (e) {}
   const S = (window.BEENGO_TEXTS && window.BEENGO_TEXTS.settings) || {};
   const ymId = /^\d{5,12}$/.test(S.metrika || '') ? +S.metrika : 0;
   const gaId = /^G-[A-Z0-9]{4,15}$/.test(S.ga || '') ? S.ga : '';

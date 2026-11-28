@@ -8,7 +8,7 @@
    • /api/...           — сохранение статей, загрузка картинок, ИИ, Telegram (только после входа)
    • /data/articles.json — опубликованные статьи для сайта (публично)
    • /data/site-texts.js — правки текстов главной, дата приёма, телефон и ссылки (публично)
-   • /api/lead           — приём заявок с форм сайта (публично, с защитой от спама)
+   • /api/lead           — приём заявок с форм сайта и передача в CRM (публично, с защитой от спама)
    • /uploads/...       — обложки и картинки статей (публично)
 
   Настройки — переменные окружения (см. admin/.env.example).
@@ -31,7 +31,7 @@ const PUBLIC_DIR = path.join(DATA_DIR, 'public');
 const UPLOAD_DIR = path.join(PUBLIC_DIR, 'uploads');
 const STORE = path.join(DATA_DIR, 'store.json');
 const TEXTS_FILE = path.join(DATA_DIR, 'texts.json');
-const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
+const CRM_QUEUE = path.join(DATA_DIR, 'crm-queue.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const SITE_URL = (env.SITE_URL || 'https://beengoclient.com').replace(/\/+$/, '');
 const ADMIN_USER = env.ADMIN_USER || 'admin';
@@ -43,10 +43,14 @@ const OPENAI_MODEL = env.OPENAI_MODEL || 'gpt-4o-mini';
 const OPENAI_IMAGE_MODEL = env.OPENAI_IMAGE_MODEL || 'gpt-image-1';
 const TG_TOKEN = env.TELEGRAM_BOT_TOKEN || '';
 const TG_CHAT = env.TELEGRAM_CHAT_ID || '';
+// CRM: куда пересылать заявки с сайта (адрес приёма и ключ дают разработчики CRM)
+const CRM_URL = env.CRM_URL || '';
+const CRM_TOKEN = env.CRM_TOKEN || '';
+const CRM_RETRY_MS = +env.CRM_RETRY_MS || 5 * 60 * 1000;
 const COOKIE_SECURE = env.COOKIE_SECURE !== '0';
 const CATS = ['admission', 'programs', 'docs', 'life', 'grants'];
 
-if ((!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 8) && !process.argv.includes('--check')) {
+if ((!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 8) && !process.argv.includes('--check') && !process.argv.includes('--crm-test')) {
   console.error('Укажите ADMIN_PASSWORD (не короче 8 символов) в файле настроек.');
   process.exit(1);
 }
@@ -270,26 +274,30 @@ async function initTexts() {
   buildTextsJs();
 }
 
-// ---------- заявки с сайта
-// leads.json: { config: { chat, title } — куда присылать в Телеграм, items: [...] }
-let leads = { config: {}, items: [] };
+// ---------- заявки с сайта → CRM
+// Заявка сразу пересылается в CRM. Если CRM не ответила (или адрес ещё не указан), заявка ждёт
+// в очереди crm-queue.json и отправляется повторно каждые 5 минут, пока CRM её не примет.
+// После доставки на сервере сайта заявка не хранится.
 const LEAD_FORMS = { lead: 'Заявка (блок «Оставьте заявку»)', quiz: 'Разбор шансов (окно с тестом)', checklist: 'Чек-лист' };
 const QUIZ = {
-  lvl: ['Образование', { 9: '9 класс', 11: '11 класс', college: 'Колледж / техникум', bach: 'Бакалавриат' }],
-  money: ['Бюджет в год', { grant: 'Только грант', low: 'До $3 000', mid: '$3 000 – $6 000', high: 'Больше $6 000' }],
-  lang: ['Языки', { none: 'Пока никакой', en: 'Английский', zh: 'Китайский', both: 'Английский и китайский' }],
+  lvl: ['education', { 9: '9 класс', 11: '11 класс', college: 'Колледж / техникум', bach: 'Бакалавриат' }],
+  money: ['budget', { grant: 'Только грант', low: 'До $3 000', mid: '$3 000 – $6 000', high: 'Больше $6 000' }],
+  lang: ['languages', { none: 'Пока никакой', en: 'Английский', zh: 'Китайский', both: 'Английский и китайский' }],
 };
-async function saveLeads() {
-  if (leads.items.length > 5000) leads.items = leads.items.slice(-5000);
-  const tmp = LEADS_FILE + '.tmp';
-  await fsp.writeFile(tmp, JSON.stringify(leads, null, 1));
-  await fsp.rename(tmp, LEADS_FILE);
+let crmQueue = [], crmLast = { ok: null, at: '', error: '' }, crmBusy = false;
+async function saveQueue() {
+  const tmp = CRM_QUEUE + '.tmp';
+  await fsp.writeFile(tmp, JSON.stringify(crmQueue, null, 1));
+  await fsp.rename(tmp, CRM_QUEUE);
 }
-async function initLeads() {
-  if (fs.existsSync(LEADS_FILE)) {
-    try { leads = Object.assign({ config: {}, items: [] }, JSON.parse(await fsp.readFile(LEADS_FILE, 'utf8'))); }
-    catch (e) { console.error('Не удалось прочитать ' + LEADS_FILE + ': ' + e.message); }
+async function initCrm() {
+  if (fs.existsSync(CRM_QUEUE)) {
+    try { crmQueue = JSON.parse(await fsp.readFile(CRM_QUEUE, 'utf8')); }
+    catch (e) { console.error('Не удалось прочитать ' + CRM_QUEUE + ': ' + e.message); }
   }
+  if (!CRM_URL) console.log('CRM_URL не указан: заявки будут ждать в очереди, пока его не добавят.');
+  setInterval(flushCrm, CRM_RETRY_MS).unref();
+  flushCrm();
 }
 // защита от спама: не больше 6 заявок с одного адреса за 10 минут и 300 в час со всех
 const leadHits = new Map(); let leadHour = { t: 0, n: 0 };
@@ -301,8 +309,9 @@ function leadLimited(ip) {
   if (leadHits.size > 5000) for (const [k, v] of leadHits) if (!v.some(t => now - t < 600e3)) leadHits.delete(k);
   return list.length > 6;
 }
-// проверка заявки; возвращает текст ошибки или объект заявки
-function cleanLead(b) {
+const cleanUtm = u => { const o = {}; if (u && typeof u === 'object') for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) if (u[k]) o[k] = normT(u[k]).slice(0, 200); return o; };
+// проверка заявки и сборка того, что уйдёт в CRM; возвращает текст ошибки или объект заявки
+function cleanLead(b, req) {
   const form = LEAD_FORMS[b.form] ? b.form : null;
   if (!form) return 'Неизвестная форма';
   const name = normT(b.name).slice(0, 100);
@@ -313,54 +322,62 @@ function cleanLead(b) {
   if (!digits) phone = '';
   if (telegram && !/^[A-Za-z0-9_]{5,32}$/.test(telegram)) return 'Проверьте ник в Телеграме';
   if (!phone && !telegram) return 'Укажите телефон или ник в Телеграме';
-  const q = {};
-  if (b.quiz && typeof b.quiz === 'object') for (const k in QUIZ) if (QUIZ[k][1][b.quiz[k]]) q[k] = b.quiz[k];
+  const quiz = {};
+  if (b.quiz && typeof b.quiz === 'object') for (const k in QUIZ) if (QUIZ[k][1][b.quiz[k]]) quiz[QUIZ[k][0]] = QUIZ[k][1][b.quiz[k]];
   return {
-    id: Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), at: new Date().toISOString(), status: 'new', form,
-    name, phone, telegram, channel: b.channel === 'tg' ? 'tg' : b.channel === 'wa' ? 'wa' : '',
-    program: normT(b.program).slice(0, 80), message: String(b.message || '').trim().slice(0, 2000), quiz: q,
-    lang: b.lang === 'en' ? 'en' : 'ru',
+    id: 'bs-' + Date.now().toString(36) + '-' + crypto.randomBytes(4).toString('hex'),
+    created_at: new Date().toISOString(),
+    source: SITE_URL.replace(/^https?:\/\//, ''),
+    form, form_title: LEAD_FORMS[form],
+    name, phone, phone_digits: digits, telegram,
+    checklist_channel: form === 'checklist' ? (b.channel === 'tg' ? 'telegram' : 'whatsapp') : null,
+    program: normT(b.program).slice(0, 80),
+    message: String(b.message || '').trim().slice(0, 2000),
+    quiz,
+    site_lang: b.lang === 'en' ? 'en' : 'ru',
+    page: normT(b.page).slice(0, 300),
+    referrer: normT(b.referrer).slice(0, 300),
+    utm: cleanUtm(b.utm),
   };
 }
-function leadText(l) {
-  const t = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const rows = [`<b>🆕 Новая заявка с сайта</b>`, `<i>${t(LEAD_FORMS[l.form])}</i>`, ''];
-  if (l.name) rows.push(`<b>Имя:</b> ${t(l.name)}`);
-  if (l.phone) { const d = l.phone.replace(/\D/g, ''); rows.push(`<b>Телефон:</b> ${t(l.phone)} · <a href="https://wa.me/${d}">WhatsApp</a>`); }
-  if (l.telegram) rows.push(`<b>Телеграм:</b> <a href="https://t.me/${t(l.telegram)}">@${t(l.telegram)}</a>`);
-  if (l.form === 'checklist') rows.push(`<b>Прислать чек-лист в:</b> ${l.channel === 'tg' ? 'Телеграм' : 'WhatsApp'}`);
-  if (l.program) rows.push(`<b>Программа:</b> ${t(l.program)}`);
-  for (const k in l.quiz) rows.push(`<b>${QUIZ[k][0]}:</b> ${t(QUIZ[k][1][l.quiz[k]])}`);
-  if (l.message) rows.push(`<b>Сообщение:</b> ${t(l.message.slice(0, 1500))}`);
-  rows.push('', `Версия сайта: ${l.lang === 'en' ? 'английская' : 'русская'}`);
-  return rows.join('\n');
+// одна попытка доставить заявку в CRM
+async function postCrm(l) {
+  let r;
+  try {
+    r = await fetch(CRM_URL, {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json', 'User-Agent': 'Beengo-Site/1.0' }, CRM_TOKEN ? { Authorization: 'Bearer ' + CRM_TOKEN } : {}),
+      body: JSON.stringify(l), signal: AbortSignal.timeout(15000),
+    });
+  } catch (e) { throw new Error(e && e.name === 'TimeoutError' ? 'CRM не ответила за 15 секунд' : 'Сервер сайта не может связаться с CRM (' + CRM_URL.replace(/^(https?:\/\/[^/]+).*$/, '$1') + ')'); }
+  if (!r.ok) { const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160); throw new Error(`CRM ответила ошибкой ${r.status}${t ? ': ' + t : ''}`); }
 }
-async function sendLead(l) {
-  const chat = leads.config.chat;
-  if (!TG_TOKEN || !chat) { l.tg = { sent: false, error: !TG_TOKEN ? 'Телеграм-бот не подключён' : 'Не выбран чат для заявок' }; return; }
-  try { await tg('sendMessage', { chat_id: chat, text: leadText(l), parse_mode: 'HTML', disable_web_page_preview: true }); l.tg = { sent: true }; }
-  catch (e) { l.tg = { sent: false, error: e.message }; console.error('Заявка не отправлена в Телеграм: ' + e.message); }
+// отправить всё, что ждёт в очереди (по порядку; при первой ошибке — ждём следующей попытки)
+async function flushCrm() {
+  if (crmBusy || !crmQueue.length || !CRM_URL) return;
+  crmBusy = true;
+  try {
+    while (crmQueue.length) {
+      const l = crmQueue[0];
+      try { await postCrm(l); }
+      catch (e) {
+        l.attempts = (l.attempts || 0) + 1;
+        crmLast = { ok: false, at: new Date().toISOString(), error: e.message };
+        console.error(`Заявка ${l.id} не доставлена в CRM (попытка ${l.attempts}): ${e.message}`);
+        break;
+      }
+      crmQueue.shift(); crmLast = { ok: true, at: new Date().toISOString(), error: '' };
+    }
+  } finally { await saveQueue().catch(e => console.error(e)); crmBusy = false; }
 }
-function leadsView() {
-  const counts = { all: leads.items.length, new: 0, work: 0, done: 0 };
-  leads.items.forEach(l => { counts[l.status] = (counts[l.status] || 0) + 1; });
-  return { items: leads.items.slice().reverse(), config: leads.config, telegram: !!TG_TOKEN, counts, forms: LEAD_FORMS, quiz: QUIZ };
-}
-function csvOf(items) {
-  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const head = ['Дата', 'Статус', 'Форма', 'Имя', 'Телефон', 'Телеграм', 'Канал для чек-листа', 'Программа', 'Образование', 'Бюджет', 'Языки', 'Сообщение', 'Версия сайта'];
-  const st = { new: 'Новая', work: 'В работе', done: 'Готово' };
-  const rows = items.map(l => [new Date(l.at).toLocaleString('ru-RU', { timeZone: 'Asia/Shanghai' }), st[l.status] || l.status, LEAD_FORMS[l.form], l.name, l.phone, l.telegram ? '@' + l.telegram : '', l.channel === 'tg' ? 'Телеграм' : l.channel === 'wa' ? 'WhatsApp' : '', l.program,
-    l.quiz.lvl ? QUIZ.lvl[1][l.quiz.lvl] : '', l.quiz.money ? QUIZ.money[1][l.quiz.money] : '', l.quiz.lang ? QUIZ.lang[1][l.quiz.lang] : '', l.message, l.lang.toUpperCase()]);
-  return '\ufeff' + [head].concat(rows).map(r => r.map(q).join(';')).join('\r\n');
-}
+function crmStatus() { return { on: !!CRM_URL, waiting: crmQueue.length, last: crmLast }; }
 
-// ---------- резервные копии: раз в сутки копия статей, текстов и заявок, храним 30 дней
+// ---------- резервные копии: раз в сутки копия статей, текстов и очереди заявок для CRM, храним 30 дней
 async function backup() {
   try {
     const day = new Date().toISOString().slice(0, 10), dir = path.join(BACKUP_DIR, day);
     await fsp.mkdir(dir, { recursive: true });
-    for (const f of [STORE, TEXTS_FILE, LEADS_FILE]) if (fs.existsSync(f)) await fsp.copyFile(f, path.join(dir, path.basename(f)));
+    for (const f of [STORE, TEXTS_FILE, CRM_QUEUE]) if (fs.existsSync(f)) await fsp.copyFile(f, path.join(dir, path.basename(f)));
     const old = (await fsp.readdir(BACKUP_DIR)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().slice(0, -30);
     for (const d of old) await fsp.rm(path.join(BACKUP_DIR, d), { recursive: true, force: true });
   } catch (e) { console.error('Резервная копия не сделана: ' + e.message); }
@@ -372,7 +389,7 @@ async function initStore() {
   else { store = { articles: seedFromSite() }; await saveStore(); console.log(`Перенесено статей с сайта: ${store.articles.length}`); }
   await writePublic();
   await initTexts();
-  await initLeads();
+  await initCrm();
   backup(); setInterval(backup, 24 * 3600e3).unref();
 }
 
@@ -526,11 +543,12 @@ async function api(req, res, url) {
     const b = await readBody(req, 8000);
     // ловушки для ботов: скрытое поле и слишком быстрая отправка — делаем вид, что всё хорошо
     if (b.website || (typeof b.t === 'number' && b.t < 1500)) return send(res, 200, { ok: true });
-    const l = cleanLead(b);
+    const l = cleanLead(b, req);
     if (typeof l === 'string') return send(res, 400, { error: l });
-    leads.items.push(l); await saveLeads();
+    // сначала надёжно сохраняем в очередь, потом отвечаем посетителю и отправляем в CRM
+    crmQueue.push(l); await saveQueue();
     send(res, 200, { ok: true });
-    sendLead(l).then(saveLeads).catch(e => console.error(e));
+    flushCrm();
     return;
   }
   if (p === '/api/login' && m === 'POST') {
@@ -550,55 +568,7 @@ async function api(req, res, url) {
   // защита от подделки запросов с чужих сайтов
   if (m !== 'GET' && req.headers['x-beengo'] !== '1') return send(res, 403, { error: 'Запрос отклонён' });
 
-  if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!OPENAI_KEY, aiImage: !!OPENAI_KEY, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS, newLeads: leads.items.filter(l => l.status === 'new').length });
-  // ---------- заявки
-  if (p === '/api/leads' && m === 'GET') return send(res, 200, leadsView());
-  if (p === '/api/leads.csv' && m === 'GET') {
-    const st = url.searchParams.get('status');
-    const items = leads.items.filter(l => !st || st === 'all' || l.status === st).slice().reverse();
-    return send(res, 200, csvOf(items), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="beengo-zayavki-${new Date().toISOString().slice(0, 10)}.csv"` });
-  }
-  if (p === '/api/leads/chats' && m === 'GET') {
-    // чаты, куда добавлен бот или где ему писали: из последних обновлений Телеграма
-    if (!TG_TOKEN) return send(res, 400, { error: 'Телеграм-бот не подключён: добавьте TELEGRAM_BOT_TOKEN в настройки сервера.' });
-    const me = await tg('getMe');
-    let ups = [];
-    try { ups = await tg('getUpdates', { limit: 100, timeout: 0 }); }
-    catch (e) { if (!/webhook/i.test(e.message)) throw e; }
-    const chats = new Map();
-    for (const u of ups) {
-      const c = (u.my_chat_member || u.message || u.channel_post || u.chat_member || {}).chat;
-      if (!c) continue;
-      const left = u.my_chat_member && ['left', 'kicked'].includes(u.my_chat_member.new_chat_member.status);
-      if (left) { chats.delete(c.id); continue; }
-      chats.set(c.id, { id: String(c.id), type: c.type, title: c.title || [c.first_name, c.last_name].filter(Boolean).join(' ') || (c.username ? '@' + c.username : String(c.id)) });
-    }
-    return send(res, 200, { bot: me.username, chats: [...chats.values()].reverse() });
-  }
-  if (p === '/api/leads/config' && m === 'POST') {
-    const b = await readBody(req, 4000);
-    const chat = normT(b.chat);
-    if (!chat) { leads.config = {}; await saveLeads(); return send(res, 200, leadsView()); }
-    if (!/^(-?\d{3,20}|@[A-Za-z0-9_]{5,32})$/.test(chat)) return send(res, 400, { error: 'Неверный чат' });
-    if (!TG_TOKEN) return send(res, 400, { error: 'Телеграм-бот не подключён: добавьте TELEGRAM_BOT_TOKEN в настройки сервера.' });
-    await tg('sendMessage', { chat_id: chat, text: '✅ Готово! Сюда будут приходить заявки с сайта Beengo Study.' });
-    leads.config = { chat, title: normT(b.title).slice(0, 120) || chat, at: new Date().toISOString() };
-    await saveLeads();
-    return send(res, 200, leadsView());
-  }
-  const lm = p.match(/^\/api\/leads\/([a-z0-9]+)$/);
-  if (lm) {
-    const l = leads.items.find(x => x.id === lm[1]);
-    if (!l) return send(res, 404, { error: 'Заявка не найдена' });
-    if (m === 'POST') {
-      const b = await readBody(req, 4000);
-      if (['new', 'work', 'done'].includes(b.status)) l.status = b.status;
-      if (typeof b.note === 'string') l.note = b.note.trim().slice(0, 1000);
-      if (b.resend) { await sendLead(l); }
-      await saveLeads(); return send(res, 200, Object.assign({ lead: l }, leadsView()));
-    }
-    if (m === 'DELETE') { leads.items = leads.items.filter(x => x !== l); await saveLeads(); return send(res, 200, leadsView()); }
-  }
+  if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!OPENAI_KEY, aiImage: !!OPENAI_KEY, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS, crm: crmStatus() });
   if (p === '/api/status' && m === 'GET') return send(res, 200, await checkConnections(false));
   if (p === '/api/articles' && m === 'GET') {
     return send(res, 200, { articles: store.articles.map(a => ({ id: a.id, cat: a.cat, status: a.status, featured: a.featured, date: a.date, updated: a.updated, cover: a.cover, title: a.ru.title, en: !!(a.en && a.en.title) })).sort((x, y) => (y.updated || '').localeCompare(x.updated || '')) });
@@ -757,8 +727,19 @@ if (process.argv.includes('--check')) {
     if (!r.ai.on) L(false, 'не подключён'); else if (r.ai.imageOk) L(true, 'модель доступна'); else L(false, r.ai.imageError);
     console.log('Telegram:');
     if (!r.telegram.on) L(false, 'не подключён: пустой TELEGRAM_BOT_TOKEN или TELEGRAM_CHAT_ID'); else if (r.telegram.ok) L(true, `бот ${r.telegram.bot} может публиковать в «${r.telegram.title}»`); else L(false, r.telegram.error);
+    console.log('CRM (заявки с сайта):');
+    let q = []; try { q = JSON.parse(fs.readFileSync(CRM_QUEUE, 'utf8')); } catch {}
+    if (!CRM_URL) L(false, 'не подключена: пустой CRM_URL' + (q.length ? ` — в очереди ждут ${q.length} заявок` : ''));
+    else { L(true, 'адрес: ' + CRM_URL + (CRM_TOKEN ? ' (с ключом)' : ' (без ключа)')); L(!q.length, q.length ? `не доставлено ${q.length} заявок, последняя попытка: ${q[0].attempts || 0} раз(а)` : 'очередь пуста — все заявки доставлены'); }
+    console.log('  Проверочная заявка в CRM: node admin/server.js --crm-test');
     process.exit(0);
   });
+} else if (process.argv.includes('--crm-test')) {
+  // node admin/server.js --crm-test — отправить в CRM одну проверочную заявку
+  if (!CRM_URL) { console.log('Укажите CRM_URL в /etc/beengo-admin.env'); process.exit(1); }
+  const l = cleanLead({ form: 'lead', name: 'ПРОВЕРКА связи сайта с CRM', phone: '+86 130 7304 4160', message: 'Это проверочная заявка, её можно удалить.' });
+  l.test = true;
+  postCrm(l).then(() => { console.log('  ✓ CRM приняла проверочную заявку ' + l.id); process.exit(0); }, e => { console.log('  ✗ ' + e.message); process.exit(1); });
 } else {
   initStore().then(() => server.listen(PORT, HOST, () => console.log(`Админка Beengo: http://${HOST}:${PORT}/admin/  (данные: ${DATA_DIR})`)));
 }
