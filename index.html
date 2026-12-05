@@ -2302,7 +2302,9 @@ html,body{overflow-x:clip!important}
 .step-head h3{max-width:56%!important}
 @media (max-width:680px){.step-head img{width:136px!important;top:-18px!important}.step:nth-child(5) .step-head img.st5{width:118px!important;top:-22px!important}}
 .step:nth-child(5) .step-head h3{max-width:66%!important}
-@media (min-width:1180px){.step:nth-child(4) .step-head h3{max-width:64%!important}}
+/* 4 шаг: «Получение приказа» / «о зачислении» — всегда две строки, как у 5 шага */
+.step:nth-child(4) .step-head h3{max-width:none!important;font-size:clamp(17px,1.35vw,20px)!important}
+@media (max-width:359px){.step:nth-child(4) .step-head img.st4{width:80px!important;top:-30px!important}.step:nth-child(4) .step-head h3{font-size:16px!important}}
 
 /* ===== Единые теги-плашки (по образцу «1 минута · 3 вопроса») ===== */
 .tag,.ab-eyebrow,.art .cat,.uni-tag,.cta-badge,.faq .eyebrow{display:inline-flex!important;align-items:center;gap:6px;padding:6px 12px!important;border-radius:10px!important;font-size:12px!important;font-weight:600!important;letter-spacing:.08em!important;text-transform:uppercase!important;line-height:1.3!important;border:0!important}
@@ -3017,7 +3019,7 @@ html.dd-on .wa-float,html.cpk-on .wa-float{opacity:0!important;pointer-events:no
           <ol><li>Грамотно заполняем анкеты и загружаем досье на порталы выбранных университетов.</li><li>Ведем прямые переговоры и официальную переписку с представителями вузов.</li><li>Оперативно реагируем на запросы приемной комиссии и отслеживаем статусы ваших заявок в режиме реального времени.</li></ol>
         </div>
         <div class="step reveal">
-          <div class="step-top"><div class="step-head pat pat1"><span class="n">4 ШАГ</span><h3>Получение приказа о зачислении</h3><img loading="lazy" decoding="async" class="st4" src="assets/opt/st4.webp" alt=""></div>
+          <div class="step-top"><div class="step-head pat pat1"><span class="n">4 ШАГ</span><h3>Получение приказа<br>о&nbsp;зачислении</h3><img loading="lazy" decoding="async" class="st4" src="assets/opt/st4.webp" alt=""></div>
             <p>Самый долгожданный этап — подтверждение вашего места в университете.</p></div>
           <ol><li>Получаем официальное письмо о зачислении (Admission Notice) от университета.</li><li>Контролируем выпуск формы JW201/JW202, необходимой для оформления студенческой визы.</li><li>Убеждаемся, что за вами закреплен грант, скидка или место в общежитии (если это было предусмотрено условиями).</li></ol>
         </div>

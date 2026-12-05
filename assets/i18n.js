@@ -122,7 +122,7 @@ const EN={
 'Грамотно заполняем анкеты и загружаем досье на порталы выбранных университетов.':'We fill in application forms correctly and upload your file to the chosen universities’ portals.',
 'Ведем прямые переговоры и официальную переписку с представителями вузов.':'We negotiate directly and handle official correspondence with university representatives.',
 'Оперативно реагируем на запросы приемной комиссии и отслеживаем статусы ваших заявок в режиме реального времени.':'We respond quickly to admission committee requests and track your application status in real time.',
-'Получение приказа о зачислении':'Receiving the admission letter','Самый долгожданный этап — подтверждение вашего места в университете.':'The most awaited stage — confirmation of your place at the university.',
+'Получение приказа о зачислении':'Receiving the admission letter','Получение приказа':'Receiving the','о зачислении':'admission letter','Самый долгожданный этап — подтверждение вашего места в университете.':'The most awaited stage — confirmation of your place at the university.',
 'Получаем официальное письмо о зачислении (Admission Notice) от университета.':'We receive the official Admission Notice from the university.',
 'Контролируем выпуск формы JW201/JW202, необходимой для оформления студенческой визы.':'We make sure the JW201/JW202 form needed for the student visa is issued.',
 'Убеждаемся, что за вами закреплен грант, скидка или место в общежитии (если это было предусмотрено условиями).':'We confirm that your grant, discount or dorm place is secured (if included in the terms).',
