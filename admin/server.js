@@ -4,7 +4,7 @@
   Один файл, без сторонних библиотек (нужен только Node.js 18+).
 
   Что делает:
-   • /admin/            — панель (логин, список статей, редактор, помощник ChatGPT)
+   • /admin/            — панель (логин, список статей, редактор, ИИ-помощник: Gemini или ChatGPT)
    • /api/...           — сохранение статей, загрузка картинок, ИИ, Telegram (только после входа)
    • /data/articles.json — опубликованные статьи для сайта (публично)
    • /data/site-texts.js — правки текстов главной, дата приёма, телефон и ссылки (публично)
@@ -41,6 +41,15 @@ const OPENAI_BASE = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace
 const TG_BASE = (env.TELEGRAM_API_BASE || 'https://api.telegram.org').replace(/\/+$/, '');
 const OPENAI_MODEL = env.OPENAI_MODEL || 'gpt-4o-mini';
 const OPENAI_IMAGE_MODEL = env.OPENAI_IMAGE_MODEL || 'gpt-image-1';
+// Google Gemini (ключ: aistudio.google.com → Get API key). Модели можно не указывать — админка выберет сама
+const GEMINI_KEY = env.GEMINI_API_KEY || '';
+const GEMINI_BASE = (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
+const GEMINI_MODEL_SET = env.GEMINI_MODEL || '';
+const GEMINI_IMAGE_SET = env.GEMINI_IMAGE_MODEL || '';
+// какой ИИ работает в помощнике: Gemini, если указан его ключ, иначе ChatGPT
+const AI = GEMINI_KEY ? 'gemini' : OPENAI_KEY ? 'openai' : '';
+const AI_NAME = AI === 'gemini' ? 'Gemini' : 'ChatGPT';
+const NO_AI = 'Помощник не подключён: добавьте ключ Gemini (GEMINI_API_KEY) или OpenAI (OPENAI_API_KEY) в настройки сервера.';
 const TG_TOKEN = env.TELEGRAM_BOT_TOKEN || '';
 const TG_CHAT = env.TELEGRAM_CHAT_ID || '';
 // CRM: куда пересылать заявки с сайта (адрес приёма и ключ дают разработчики CRM)
@@ -467,6 +476,127 @@ async function openai(pathname, body, opts = {}) {
   if (!r.ok) throw Object.assign(new Error(openaiError(r.status, j, opts.model || (body && body.model) || OPENAI_MODEL)), { code: 502 });
   return j;
 }
+// ---------- Gemini
+// Понятные сообщения вместо технических ошибок Google
+function geminiError(status, j, model) {
+  const e = (Array.isArray(j) ? j[0] && j[0].error : j && j.error) || {};
+  const msg = String(e.message || ''), st = String(e.status || ''), all = msg + ' ' + JSON.stringify(e.details || '');
+  if (/API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i.test(all)) return 'Ключ Gemini неверный или просрочен. Проверьте GEMINI_API_KEY в настройках сервера.';
+  if (/location is not supported|not available in your country|unsupported.*(region|country)/i.test(msg)) return 'Gemini не работает из страны, где находится сервер. Нужен сервер в другой стране.';
+  if (status === 429 || st === 'RESOURCE_EXHAUSTED') {
+    if (/limit: 0\b|limit:0\b/i.test(msg)) return `Модель «${model}» недоступна на бесплатном тарифе Gemini. Подключите оплату в Google AI Studio (aistudio.google.com → Billing) или используйте другую модель.`;
+    return 'Gemini просит подождать: закончился лимит запросов (на бесплатном тарифе — в минуту или в сутки). Повторите позже.';
+  }
+  if (status === 404 || st === 'NOT_FOUND') return `Модель «${model}» недоступна для этого ключа Gemini. Укажите другую в GEMINI_${/image/.test(model) ? 'IMAGE_' : ''}MODEL или оставьте поле пустым — админка выберет сама.`;
+  if (status === 403 || st === 'PERMISSION_DENIED') return 'У ключа Gemini нет доступа. Создайте ключ в Google AI Studio (aistudio.google.com → Get API key).';
+  if (status >= 500) return 'Gemini временно не отвечает (ошибка ' + status + '). Повторите через минуту.';
+  return 'Gemini: ' + (msg || ('ошибка ' + status));
+}
+async function gemini(pathname, body, opts = {}) {
+  let r;
+  try {
+    r = await fetch(GEMINI_BASE + '/' + pathname, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'x-goog-api-key': GEMINI_KEY, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(opts.timeout || 180000),
+    });
+  } catch (e) {
+    const t = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+    throw Object.assign(new Error(t ? 'Gemini не ответил вовремя. Попробуйте ещё раз или попросите текст покороче.' : 'Сервер не может связаться с Gemini (generativelanguage.googleapis.com). Проверьте интернет на сервере.'), { code: 502 });
+  }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(geminiError(r.status, j, opts.model || '')), { code: 502, raw: JSON.stringify(j).slice(0, 500) });
+  return j;
+}
+// модели: если не указаны в настройках, берём лучшую доступную для ключа (список кэшируем на 6 часов)
+let gemList = null; const gemPicked = {};
+async function geminiModels() {
+  if (gemList && Date.now() - gemList.t < 6 * 3600e3) return gemList.list;
+  const list = []; let token = '';
+  for (let i = 0; i < 5; i++) {
+    const j = await gemini('models?pageSize=1000' + (token ? '&pageToken=' + encodeURIComponent(token) : ''), null, { timeout: 20000 });
+    for (const m of j.models || []) if ((m.supportedGenerationMethods || []).includes('generateContent')) list.push(String(m.name).replace(/^models\//, ''));
+    token = j.nextPageToken; if (!token) break;
+  }
+  gemList = { t: Date.now(), list }; return list;
+}
+function pickGemini(list, kind) {
+  const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+  const odd = /tts|audio|live|embed|vision|aqa|learnlm|robotics|computer|thinking|exp(-|$)|gemma/;
+  const order = (a, b) => (/preview/.test(a) - /preview/.test(b)) || (/pro/.test(a) - /pro/.test(b)) || ver(b) - ver(a) || a.length - b.length;
+  if (kind === 'image') return list.filter(n => /^gemini-/.test(n) && /image/.test(n) && !odd.test(n)).sort(order)[0] || '';
+  const flash = list.filter(n => /^gemini-[\d.]+-flash/.test(n) && !/image|lite/.test(n) && !odd.test(n)).sort(order);
+  if (flash.length && !/preview/.test(flash[0])) return flash[0];
+  if (list.includes('gemini-flash-latest')) return 'gemini-flash-latest';
+  return flash[0] || list.filter(n => /^gemini-/.test(n) && !/image/.test(n) && !odd.test(n)).sort(order)[0] || '';
+}
+async function geminiModel(kind) {
+  const set = kind === 'image' ? GEMINI_IMAGE_SET : GEMINI_MODEL_SET;
+  if (set) return set;
+  if (gemPicked[kind]) return gemPicked[kind];
+  const m = pickGemini(await geminiModels(), kind);
+  if (!m) throw Object.assign(new Error(kind === 'image' ? 'Для этого ключа Gemini нет моделей, которые рисуют картинки.' : 'Для этого ключа Gemini не нашлось подходящей модели.'), { code: 502 });
+  return (gemPicked[kind] = m);
+}
+
+// ---------- ИИ-помощник: один вход для Gemini и ChatGPT
+// messages: [{ role: 'system' | 'user' | 'assistant', content }]
+async function aiText(messages, opts = {}) {
+  if (AI === 'gemini') {
+    const model = await geminiModel('text');
+    const sys = messages.filter(x => x.role === 'system').map(x => x.content).join('\n\n');
+    // Gemini ждёт диалог, который начинается с пользователя; соседние реплики одной стороны склеиваем
+    const contents = [];
+    for (const x of messages.filter(x => x.role !== 'system')) {
+      const role = x.role === 'assistant' ? 'model' : 'user';
+      if (!contents.length && role === 'model') continue;
+      const last = contents[contents.length - 1];
+      if (last && last.role === role) last.parts[0].text += '\n\n' + x.content;
+      else contents.push({ role, parts: [{ text: String(x.content) }] });
+    }
+    const body = { contents };
+    if (sys) body.systemInstruction = { parts: [{ text: sys }] };
+    if (opts.json) body.generationConfig = { responseMimeType: 'application/json' };
+    const j = await gemini(`models/${encodeURIComponent(model)}:generateContent`, body, { model, timeout: opts.timeout });
+    const c = j.candidates && j.candidates[0];
+    const text = ((c && c.content && c.content.parts) || []).filter(x => x.text && !x.thought).map(x => x.text).join('').trim();
+    if (text) return text;
+    if ((j.promptFeedback && j.promptFeedback.blockReason) || (c && /SAFETY|PROHIBITED|BLOCKLIST/.test(c.finishReason || ''))) throw Object.assign(new Error('Gemini отклонил запрос по правилам безопасности. Переформулируйте.'), { code: 502 });
+    if (c && c.finishReason === 'MAX_TOKENS') throw Object.assign(new Error('Ответ Gemini оборвался: получился слишком длинным. Попросите текст покороче.'), { code: 502 });
+    throw Object.assign(new Error('Gemini вернул пустой ответ. Попробуйте ещё раз.'), { code: 502 });
+  }
+  const req = { model: OPENAI_MODEL, messages };
+  if (opts.json) req.response_format = { type: 'json_object' };
+  const j = await openai('chat/completions', req, { timeout: opts.timeout });
+  return ((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim();
+}
+// картинка по описанию; возвращает data:-адрес
+async function aiImage(prompt) {
+  if (AI === 'gemini') {
+    const model = await geminiModel('image');
+    const body = { contents: [{ role: 'user', parts: [{ text: prompt + ' Горизонтальный формат 16:9.' }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: '16:9' } } };
+    let j;
+    try { j = await gemini(`models/${encodeURIComponent(model)}:generateContent`, body, { model }); }
+    catch (e) {
+      // старые модели не знают про imageConfig — пробуем без него
+      if (!/imageConfig|image_config|aspect/i.test((e.raw || '') + e.message)) throw e;
+      delete body.generationConfig.imageConfig;
+      j = await gemini(`models/${encodeURIComponent(model)}:generateContent`, body, { model });
+    }
+    const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+    const img = parts.map(x => x.inlineData || x.inline_data).find(d => d && d.data);
+    if (!img) throw Object.assign(new Error('Gemini не нарисовал картинку. Попробуйте переформулировать тему.'), { code: 502 });
+    return 'data:' + (img.mimeType || img.mime_type || 'image/png') + ';base64,' + img.data;
+  }
+  const body = { model: OPENAI_IMAGE_MODEL, prompt, n: 1, size: /dall-e-2/.test(OPENAI_IMAGE_MODEL) ? '1024x1024' : (/dall-e-3/.test(OPENAI_IMAGE_MODEL) ? '1792x1024' : '1536x1024') };
+  if (/dall-e/.test(OPENAI_IMAGE_MODEL)) body.response_format = 'b64_json';
+  const j = await openai('images/generations', body);
+  const b64 = j.data && j.data[0] && j.data[0].b64_json;
+  if (!b64) throw Object.assign(new Error('ИИ не вернул картинку'), { code: 502 });
+  return 'data:image/png;base64,' + b64;
+}
+
 const SYSTEM = `Ты — редактор блога Beengo Study, компании, которая помогает абитуриентам из СНГ поступить в университеты Китая.
 Пиши понятно, дружелюбно и по делу, без воды и без выдуманных фактов: если точные цифры или правила зависят от вуза или года, так и скажи.
 Когда просят текст статьи, отвечай готовым HTML только с тегами <h2>, <h3>, <p>, <ul>, <ol>, <li>, <strong>, <em>, <a>, без <html>, <body>, без markdown и без пояснений до и после.`;
@@ -505,8 +635,23 @@ async function postTelegram(a) {
 
 // ---------- проверка подключений (кнопка в админке и команда --check)
 async function checkConnections(full) {
-  const out = { ai: { on: !!OPENAI_KEY, model: OPENAI_MODEL, imageModel: OPENAI_IMAGE_MODEL }, telegram: { on: !!(TG_TOKEN && TG_CHAT), chat: TG_CHAT } };
-  if (OPENAI_KEY) {
+  const out = { ai: { on: !!AI, name: AI_NAME, model: OPENAI_MODEL, imageModel: OPENAI_IMAGE_MODEL }, telegram: { on: !!(TG_TOKEN && TG_CHAT), chat: TG_CHAT } };
+  if (AI === 'gemini') {
+    const a = out.ai; a.model = GEMINI_MODEL_SET || 'выбирается автоматически'; a.imageModel = GEMINI_IMAGE_SET || 'выбирается автоматически';
+    try {
+      a.model = await geminiModel('text');
+      await gemini('models/' + encodeURIComponent(a.model), null, { timeout: 20000, model: a.model });   // каждый раз спрашиваем Google: ключ мог стать недействительным
+      if (full) a.sample = (await aiText([{ role: 'user', content: 'Ответь одним словом: работает' }], { timeout: 60000 })).slice(0, 60);
+      a.ok = true;
+    } catch (e) { a.ok = false; a.error = e.message; }
+    try {
+      a.imageModel = await geminiModel('image');
+      await gemini('models/' + encodeURIComponent(a.imageModel), null, { timeout: 20000, model: a.imageModel });   // каждый раз спрашиваем Google: ключ мог стать недействительным
+      if (full && process.argv.includes('--image')) { await aiImage('Тестовая картинка: синее небо и облака.'); a.imageTried = true; }
+      a.imageOk = true;
+    } catch (e) { a.imageOk = false; a.imageError = e.message; }
+  }
+  if (AI === 'openai') {
     try {
       await openai('models/' + encodeURIComponent(OPENAI_MODEL), null, { timeout: 20000, model: OPENAI_MODEL });
       if (full) {
@@ -568,7 +713,7 @@ async function api(req, res, url) {
   // защита от подделки запросов с чужих сайтов
   if (m !== 'GET' && req.headers['x-beengo'] !== '1') return send(res, 403, { error: 'Запрос отклонён' });
 
-  if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!OPENAI_KEY, aiImage: !!OPENAI_KEY, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS, crm: crmStatus() });
+  if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!AI, aiImage: !!AI, aiName: AI_NAME, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS, crm: crmStatus() });
   if (p === '/api/status' && m === 'GET') return send(res, 200, await checkConnections(false));
   if (p === '/api/articles' && m === 'GET') {
     return send(res, 200, { articles: store.articles.map(a => ({ id: a.id, cat: a.cat, status: a.status, featured: a.featured, date: a.date, updated: a.updated, cover: a.cover, title: a.ru.title, en: !!(a.en && a.en.title) })).sort((x, y) => (y.updated || '').localeCompare(x.updated || '')) });
@@ -664,26 +809,18 @@ async function api(req, res, url) {
     return send(res, 200, { url: '/uploads/' + name });
   }
   if (p === '/api/ai/chat' && m === 'POST') {
-    if (!OPENAI_KEY) return send(res, 400, { error: 'Помощник не подключён: добавьте ключ OpenAI в настройки сервера.' });
+    if (!AI) return send(res, 400, { error: NO_AI });
     const b = await readBody(req, 4e5);
     const ctx = b.article ? `Текущая статья (язык: ${b.lang === 'en' ? 'английский' : 'русский'}).\nЗаголовок: ${plain(b.article.title, 200)}\nОписание: ${plain(b.article.lead, 400)}\nТекст (HTML):\n${String(b.article.html || '').slice(0, 30000)}` : '';
     const msgs = [{ role: 'system', content: SYSTEM + (ctx ? '\n\n' + ctx : '') }]
       .concat((b.messages || []).slice(-12).map(x => ({ role: x.role === 'assistant' ? 'assistant' : 'user', content: String(x.content || '').slice(0, 20000) })));
-    const req2 = { model: OPENAI_MODEL, messages: msgs };
-    if (b.json) req2.response_format = { type: 'json_object' };
-    const j = await openai('chat/completions', req2);
-    return send(res, 200, { reply: (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '').trim() });
+    return send(res, 200, { reply: await aiText(msgs, { json: !!b.json }) });
   }
   if (p === '/api/ai/image' && m === 'POST') {
-    if (!OPENAI_KEY) return send(res, 400, { error: 'Генерация обложек не подключена: добавьте ключ OpenAI.' });
+    if (!AI) return send(res, 400, { error: 'Генерация обложек не подключена: добавьте ключ Gemini или OpenAI в настройки сервера.' });
     const b = await readBody(req, 2e4);
     const prompt = `Обложка для статьи в блоге о поступлении в университеты Китая. Тема: «${plain(b.prompt, 300)}». Светлая, современная иллюстрация в мягких тонах, без текста и букв на картинке, без логотипов.`;
-    const body = { model: OPENAI_IMAGE_MODEL, prompt, n: 1, size: /dall-e-2/.test(OPENAI_IMAGE_MODEL) ? '1024x1024' : (/dall-e-3/.test(OPENAI_IMAGE_MODEL) ? '1792x1024' : '1536x1024') };
-    if (/dall-e/.test(OPENAI_IMAGE_MODEL)) body.response_format = 'b64_json';
-    const j = await openai('images/generations', body);
-    const b64 = j.data && j.data[0] && j.data[0].b64_json;
-    if (!b64) return send(res, 502, { error: 'ИИ не вернул картинку' });
-    return send(res, 200, { image: 'data:image/png;base64,' + b64 });
+    return send(res, 200, { image: await aiImage(prompt) });
   }
   return send(res, 404, { error: 'Не найдено' });
 }
@@ -718,13 +855,13 @@ const server = http.createServer(async (req, res) => {
   }
 });
 if (process.argv.includes('--check')) {
-  // node admin/server.js --check — проверка ChatGPT и Telegram из консоли сервера
+  // node admin/server.js --check — проверка ИИ, Telegram и CRM из консоли сервера (--image — ещё и нарисовать пробную картинку)
   checkConnections(true).then(r => {
     const L = (ok, t) => console.log((ok ? '  ✓ ' : '  ✗ ') + t);
-    console.log('ChatGPT (текст), модель ' + r.ai.model + ':');
-    if (!r.ai.on) L(false, 'не подключён: пустой OPENAI_API_KEY'); else if (r.ai.ok) L(true, 'работает, ответ: «' + r.ai.sample + '»'); else L(false, r.ai.error);
-    console.log('ChatGPT (обложки), модель ' + r.ai.imageModel + ':');
-    if (!r.ai.on) L(false, 'не подключён'); else if (r.ai.imageOk) L(true, 'модель доступна'); else L(false, r.ai.imageError);
+    console.log(r.ai.name + ' (текст), модель ' + r.ai.model + ':');
+    if (!r.ai.on) L(false, 'не подключён: пустые GEMINI_API_KEY и OPENAI_API_KEY'); else if (r.ai.ok) L(true, 'работает, ответ: «' + r.ai.sample + '»'); else L(false, r.ai.error);
+    console.log(r.ai.name + ' (обложки), модель ' + r.ai.imageModel + ':');
+    if (!r.ai.on) L(false, 'не подключён'); else if (r.ai.imageOk) L(true, r.ai.imageTried ? 'пробная картинка нарисована' : r.ai.name === 'Gemini' ? 'модель доступна (нарисовать пробную картинку: добавьте --image)' : 'модель доступна'); else L(false, r.ai.imageError);
     console.log('Telegram:');
     if (!r.telegram.on) L(false, 'не подключён: пустой TELEGRAM_BOT_TOKEN или TELEGRAM_CHAT_ID'); else if (r.telegram.ok) L(true, `бот ${r.telegram.bot} может публиковать в «${r.telegram.title}»`); else L(false, r.telegram.error);
     console.log('CRM (заявки с сайта):');

@@ -259,7 +259,7 @@ $('#coverFile').addEventListener('change', async e => {
 });
 $('#coverDel').onclick = () => { setCover(''); dirty(); };
 $('#coverAi').onclick = async () => {
-  if (!ME.aiImage) return toast('Генерация обложек не подключена: нужен ключ OpenAI в настройках сервера', 'err');
+  if (!ME.aiImage) return toast('Генерация обложек не подключена: нужен ключ Gemini или OpenAI в настройках сервера', 'err');
   const topic = await ask('Обложка с помощью ИИ', 'Опишите, что должно быть на картинке. Текст на обложке ИИ не пишет.', $('#fTitle').value || cur.ru.title, 'Например: студенты в кампусе китайского университета');
   if (!topic) return;
   const btn = $('#coverAi'); busy(btn, true); $('#coverBox').classList.add('busy');
@@ -352,13 +352,15 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !$('#viewEdit').hidden) { e.preventDefault(); (cur.status === 'published' ? $('#btnPublish') : $('#btnDraft')).click(); }
 });
 
-// ---------- помощник ChatGPT
+// ---------- ИИ-помощник (Gemini или ChatGPT — какой ключ указан на сервере)
 let chat = [];
 let STATUS = null;
 function aiInit() {
   $('#ai').classList.toggle('off', !ME.ai);
+  $('#aiName').textContent = ME.ai ? ME.aiName : 'ИИ-помощник';
+  $('#ai').classList.toggle('gemini', ME.aiName === 'Gemini');
   chat = []; $('#aiMsgs').innerHTML = '';
-  if (!ME.ai) addMsg('sys', 'Помощник не подключён. Чтобы он заработал, добавьте ключ OpenAI в файл настроек на сервере (OPENAI_API_KEY) и перезапустите админку.');
+  if (!ME.ai) addMsg('sys', 'Помощник не подключён. Чтобы он заработал, добавьте ключ Gemini (GEMINI_API_KEY) или OpenAI (OPENAI_API_KEY) в файл настроек на сервере и перезапустите админку.');
   else addMsg('bot', 'Привет! Я помогу подготовить статью: напишу черновик по теме, улучшу текст, придумаю заголовок или переведу на английский. Выберите действие ниже или напишите свою просьбу.');
   checkStatus();
 }
@@ -371,7 +373,7 @@ async function checkStatus(manual) {
   else if (a.ok) { el.className = 'ai-status ok'; el.textContent = 'Подключён · ' + a.model; }
   else { el.className = 'ai-status bad'; el.textContent = 'Ошибка подключения'; addMsg('err', a.error); }
   $('#ai').classList.toggle('off', !a.on || a.ok === false);
-  if (a.on && a.ok && manual) toast('ChatGPT работает', 'ok');
+  if (a.on && a.ok && manual) toast(a.name + ' работает', 'ok');
   const t = STATUS.telegram;
   if (t.on && t.ok === false) { ME.telegram = false; ME.tgError = t.error; if (!$('#viewEdit').hidden && cur) fillTg(); if (manual) toast(t.error, 'err'); }
   if (t.on && t.ok) { ME.telegram = true; ME.tgError = ''; ME.tgTitle = t.title; if (!$('#viewEdit').hidden && cur) fillTg(); if (manual) toast('Telegram: бот может публиковать в «' + t.title + '»', 'ok'); }

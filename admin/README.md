@@ -14,7 +14,7 @@
 - русская и английская версии статьи (английскую видят те, кто выбрал на сайте «eng»);
 - черновик, предпросмотр на сайте, публикация, снятие с публикации, удаление;
 - «На главной» — статья попадает в блок «Топ-3» на главной странице;
-- помощник ChatGPT: написать статью по теме, улучшить или сократить текст,
+- ИИ-помощник (Gemini или ChatGPT — какой ключ указан): написать статью по теме, улучшить или сократить текст,
   придумать заголовок и описание, перевести на английский;
 - отправка поста со ссылкой в Telegram-канал при публикации;
 - **редактор сайта**: тексты главной страницы (RU и EN), дата окончания приёма,
@@ -165,12 +165,31 @@ cd /var/www/beengo && git pull && systemctl restart beengo-admin
 tar czf ~/beengo-articles-$(date +%F).tar.gz -C /var/lib/beengo-admin .
 ```
 
-## Проверить ChatGPT и Telegram
+## Подключить ИИ-помощника (Gemini или ChatGPT)
 
-В админке: кнопка «Проверить» в панели ChatGPT. Под заголовком «ChatGPT» видно
+Ключ вставляется на сервере в `/etc/beengo-admin.env`. Команда ниже спросит ключ (на экране он
+не виден, в историю команд не попадёт), впишет его и перезапустит админку.
+
+Для Gemini (ключ начинается с `AIza`, берётся в aistudio.google.com → Get API key):
+
+```bash
+read -rsp "Вставьте ключ и нажмите Enter: " K; echo; grep -q '^GEMINI_API_KEY=' /etc/beengo-admin.env && sed -i "s#^GEMINI_API_KEY=.*#GEMINI_API_KEY=$K#" /etc/beengo-admin.env || echo "GEMINI_API_KEY=$K" >> /etc/beengo-admin.env; unset K; systemctl restart beengo-admin && echo готово
+```
+
+Для ChatGPT — то же самое с `OPENAI_API_KEY` вместо `GEMINI_API_KEY`. Если указаны оба ключа,
+работает Gemini. Модели Gemini админка выбирает сама (самую новую быструю модель Flash для текста
+и модель, которая рисует, для обложек); указать свою можно в `GEMINI_MODEL` и `GEMINI_IMAGE_MODEL`.
+
+Рисование обложек у Gemini может быть недоступно на бесплатном тарифе — тогда при «Создать с ИИ»
+админка так и скажет; обложку можно загрузить картинкой.
+
+## Проверить ИИ, Telegram и CRM
+
+В админке: кнопка «Проверить» в панели помощника. Под его названием видно
 «Подключён · модель» или причину ошибки.
 
-С сервера (делает настоящий короткий запрос к ChatGPT и проверяет права бота в канале):
+С сервера (делает настоящий короткий запрос к ИИ, проверяет права бота в канале и связь с CRM;
+с `--image` в конце ещё и рисует пробную картинку):
 
 ```bash
 set -a; . /etc/beengo-admin.env; set +a; node /var/www/beengo/admin/server.js --check
@@ -182,7 +201,7 @@ set -a; . /etc/beengo-admin.env; set +a; node /var/www/beengo/admin/server.js --
 journalctl -u beengo-admin -n 50 --no-pager
 ```
 
-- «Помощник не подключён» — не указан `OPENAI_API_KEY` в `/etc/beengo-admin.env`.
+- «Помощник не подключён» — не указан `GEMINI_API_KEY` или `OPENAI_API_KEY` в `/etc/beengo-admin.env`.
 - Telegram неактивен — не указаны `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID`;
   бот должен быть администратором канала.
 - После правки `/etc/beengo-admin.env` нужен `systemctl restart beengo-admin`.
