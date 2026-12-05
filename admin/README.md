@@ -2,7 +2,7 @@
 
 Панель, в которой можно самим писать и публиковать статьи, менять тексты, даты и контакты
 на главной странице — без программиста. Заявки с сайта сервер админки передаёт в вашу CRM.
-Открывается по адресу **https://beengoclient.com/admin/**.
+Открывается по адресу **https://ваш-домен/admin/** (сейчас — beengoclient.com).
 
 Что умеет:
 
@@ -112,17 +112,41 @@ install -m 600 /var/www/beengo/admin/deploy/beengo-admin.env.example /etc/beengo
 cp /var/www/beengo/admin/deploy/beengo-admin.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now beengo-admin && systemctl status beengo-admin --no-pager | head -5
 ```
 
-4. Подключить админку к домену в Caddy (другие сайты в Caddyfile не меняются):
+4. Подключить сайт и админку к домену в Caddy (другие сайты в Caddyfile не меняются).
+   Вместо `beengoclient.com` — ваш домен:
 
 ```bash
-python3 /var/www/beengo/admin/deploy/caddy-beengo.py && caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile && systemctl reload caddy
+bash /var/www/beengo/admin/deploy/set-domain.sh beengoclient.com
 ```
 
 5. Проверка — сайт, данные статей и админка должны ответить `200`:
 
 ```bash
-for u in / /data/articles.json /admin/; do echo "$u $(curl -s -o /dev/null -w '%{http_code}' https://beengoclient.com$u)"; done
+for u in / /data/articles.json /data/site-texts.js /admin/; do echo "$u $(curl -s -o /dev/null -w '%{http_code}' https://beengoclient.com$u)"; done
 ```
+
+## Переезд на новый домен
+
+1. У регистратора домена (например, Namecheap → Domain List → Manage → **Advanced DNS**)
+   удалить стандартные записи-заглушки (CNAME `www` → parkingpage, URL Redirect) и добавить:
+
+   | Type | Host | Value | TTL |
+   |---|---|---|---|
+   | A Record | `@` | IP сервера | Automatic |
+   | A Record | `www` | IP сервера | Automatic |
+
+   IP сервера: `curl -4 -s https://api.ipify.org` на сервере. В разделе Nameservers должно быть
+   «Namecheap BasicDNS».
+2. Через 5–30 минут на сервере (второй домен — старый, с него будет переадресация на новый):
+
+```bash
+cd /var/www/beengo && git pull && bash admin/deploy/set-domain.sh новый-домен.com beengoclient.com
+```
+
+   Скрипт проверит DNS, настроит Caddy (HTTPS-сертификат он получит сам), поменяет адрес
+   сайта в настройках админки и перезапустит её.
+3. Поменять адрес сайта в Яндекс Метрике / Google Analytics, в профилях Instagram и Telegram,
+   сообщить разработчику CRM (поле `source` в заявках станет новым доменом).
 
 ## Обновления
 
