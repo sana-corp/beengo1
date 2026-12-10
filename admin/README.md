@@ -197,6 +197,13 @@ set -a; . /etc/beengo-admin.env; set +a; node /var/www/beengo/admin/server.js --
 
 ## Если что-то не работает
 
+Проверка ИИ-помощника и связи с CRM одной командой (ключи на экран не выводятся, в конце
+написано, что исправить):
+
+```bash
+bash /var/www/beengo/admin/deploy/diagnose.sh
+```
+
 ```bash
 journalctl -u beengo-admin -n 50 --no-pager
 ```

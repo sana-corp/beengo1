@@ -3433,13 +3433,13 @@ $$('.why-grid,.prog-grid,.fin-grid,.doc-grid,.steps,.ab-cards,.art-grid,.qa,.sta
     if(innerWidth<=680){cards.forEach((c,i)=>{const nx=cards[i+1];if(!nx){c.style.transform='';c.style.filter='';c.style.zIndex=String(i+1);return}
         const r=nx.getBoundingClientRect(),me=c.getBoundingClientRect();
         const p=clamp(1-(r.top-me.top)/(me.height),0,1);
-        c.style.transform=`translateY(${(-p*10).toFixed(1)}px) rotate(${((i%2?1:-1)*p*3).toFixed(2)}deg)`;c.style.filter=`brightness(${(1-p*.15).toFixed(3)})`;c.style.zIndex=String(i+1)});}
+        c.style.transform=`translateY(${(-p*10).toFixed(1)}px) rotate(${((i%2?1:-1)*p*3).toFixed(2)}deg)`;c.style.filter='';c.style.zIndex=String(i+1)});}
     else{const r=g.getBoundingClientRect();const p=clamp((vh-r.top)/(vh*0.9),0,1);
       cards.forEach((c,i)=>{const q=clamp((p-i*0.2)/0.5,0,1);const e=1-Math.pow(1-q,3);
         const tab=innerWidth<=980;let x,y,rz;
-        if(tab){const t=clamp((vh-(r.top+c.offsetTop))/(vh*0.45),0,1),f=1-Math.pow(1-t,3);x=0;y=(1-f)*60;rz=0;c.style.opacity=(0.15+0.85*f).toFixed(3);c.style.transform=`translateY(${y.toFixed(1)}px)`;c.style.zIndex='';c.style.filter='';return}
+        if(tab){const t=clamp((vh-(r.top+c.offsetTop))/(vh*0.45),0,1),f=1-Math.pow(1-t,3);x=0;y=(1-f)*60;rz=0;c.style.opacity='';c.style.transform=`translateY(${y.toFixed(1)}px)`;c.style.zIndex='';c.style.filter='';return}
         x=fx[i]*e;y=fy[i]*e+(1-e)*220;rz=rot[i]*e+(1-e)*(i===0?-18:i===2?18:6);
-        c.style.transform=`translate(${x}px,${y}px) rotate(${rz}deg)`;c.style.opacity=(0.15+0.85*e).toFixed(3);c.style.zIndex=(innerWidth<=980?(i===1?3:1):(i===1?1:2));c.style.filter=''});}};
+        c.style.transform=`translate(${x}px,${y}px) rotate(${rz}deg)`;c.style.opacity='';c.style.zIndex=(innerWidth<=980?(i===1?3:1):(i===1?1:2));c.style.filter=''});}};
   const on=()=>{if(!raf)raf=requestAnimationFrame(tick)};
   addEventListener('scroll',on,{passive:true});addEventListener('resize',on);tick();
   if(matchMedia('(prefers-reduced-motion:reduce)').matches){removeEventListener('scroll',on);cards.forEach(c=>c.style.transform='')}
