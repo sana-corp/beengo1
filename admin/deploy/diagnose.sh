@@ -11,7 +11,7 @@ K="$(get GEMINI_API_KEY)"; GB="$(get GEMINI_BASE_URL)"; GB="${GB:-https://genera
 if [ -z "$K" ]; then
   echo "  ✗ ключ не вписан (строка GEMINI_API_KEY пустая)"
 else
-  echo "  ключ: начинается с «${K:0:4}», длина ${#K} (ключ Google AI Studio: начинается с «AIza», длина 39)"
+  echo "  ключ: начинается с «${K:0:3}», длина ${#K} (ключи Google AI Studio начинаются с «AIza» или «AQ.»)"
   case "$K" in *" "*|*'"'*|*"'"*) echo "  ✗ в ключе есть пробел или кавычки — нужно вписать без них";; esac
   R="$(curl -s --max-time 15 "$GB/models?pageSize=1" -H "x-goog-api-key: $K")"
   if printf '%s' "$R" | grep -q '"models"'; then
