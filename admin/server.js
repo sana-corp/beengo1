@@ -713,6 +713,8 @@ async function api(req, res, url) {
   // защита от подделки запросов с чужих сайтов
   if (m !== 'GET' && req.headers['x-beengo'] !== '1') return send(res, 403, { error: 'Запрос отклонён' });
 
+  // заявки, которые ждут отправки в CRM (чтобы с ними можно было связаться, пока CRM не принимает)
+  if (p === '/api/crm/queue' && m === 'GET') return send(res, 200, { items: crmQueue.slice().reverse().map(l => ({ id: l.id, created_at: l.created_at, form_title: l.form_title, name: l.name, phone: l.phone, phone_digits: l.phone_digits, telegram: l.telegram, checklist_channel: l.checklist_channel, program: l.program, message: l.message, quiz: l.quiz, site_lang: l.site_lang, attempts: l.attempts || 0 })), status: crmStatus() });
   if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!AI, aiImage: !!AI, aiName: AI_NAME, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS, crm: crmStatus() });
   if (p === '/api/status' && m === 'GET') return send(res, 200, await checkConnections(false));
   if (p === '/api/articles' && m === 'GET') {

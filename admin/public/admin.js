@@ -749,6 +749,28 @@ function crmWarn(c) {
   let t = '';
   if (!c.on) t = c.waiting ? `<b>CRM не подключена.</b> С сайта пришло заявок: ${c.waiting}. Они сохранены на сервере и уйдут в CRM, как только в настройках сервера появится адрес CRM (CRM_URL).` : '';
   else if (c.waiting) t = `<b>${c.waiting} ${c.waiting === 1 ? 'заявка не дошла' : 'заявки не дошли'} до CRM.</b> ${escH(c.last && c.last.error || '')}. Заявки сохранены на сервере и отправляются повторно каждые 5 минут.`;
+  if (t && c.waiting) t += ' <button class="link" type="button" id="queueShow">Показать заявки</button>';
   w.innerHTML = t; w.hidden = !t;
 }
+// список заявок, которые ждут отправки в CRM
+async function showQueue() {
+  let r; try { r = await api('GET', '/api/crm/queue'); } catch (e) { return toast(e.message, 'err'); }
+  const Q = { education: 'Образование', budget: 'Бюджет', languages: 'Языки' };
+  $('#queueList').innerHTML = r.items.length ? r.items.map(l => {
+    const links = [
+      l.phone ? `<a class="wa" href="https://wa.me/${escH(l.phone_digits)}" target="_blank" rel="noopener">WhatsApp ${escH(l.phone)}</a><a href="tel:+${escH(l.phone_digits)}">Позвонить</a>` : '',
+      l.telegram ? `<a class="tg" href="https://t.me/${escH(l.telegram)}" target="_blank" rel="noopener">Телеграм @${escH(l.telegram)}</a>` : '',
+    ].join('');
+    const info = [];
+    if (l.checklist_channel) info.push(`Чек-лист прислать в: ${l.checklist_channel === 'telegram' ? 'Телеграм' : 'WhatsApp'}`);
+    if (l.program) info.push('Программа: ' + escH(l.program));
+    for (const k in l.quiz || {}) info.push(`${Q[k] || k}: ${escH(l.quiz[k])}`);
+    if (l.site_lang === 'en') info.push('Версия сайта: английская');
+    return `<div class="qitem"><div class="qtop"><b>${escH(l.name || 'Без имени')}</b><span>${escH(l.form_title || '')} · ${fmtTime(l.created_at)}</span></div>
+      <div class="qlinks">${links}</div>${info.length ? `<div class="qinfo">${info.join(' · ')}</div>` : ''}${l.message ? `<div class="qmsg">${escH(l.message)}</div>` : ''}</div>`;
+  }).join('') : '<p>Все заявки уже доставлены в CRM.</p>';
+  $('#queueDlg').showModal();
+}
+$('#crmWarn').addEventListener('click', e => { if (e.target.closest('#queueShow')) showQueue(); });
+$('#queueClose').onclick = () => $('#queueDlg').close();
 setInterval(async () => { if (!ME || $('#app').hidden) return; try { ME = await api('GET', '/api/me'); crmWarn(ME.crm); } catch {} }, 120000);

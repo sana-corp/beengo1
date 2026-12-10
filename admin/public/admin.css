@@ -318,3 +318,17 @@ h1{font-size:26px;color:var(--navy);letter-spacing:-.01em}
 /* предупреждение: заявки не доходят до CRM */
 .crm-warn{background:#fdeeee;border:1px solid #f5c2c2;color:#8a1f1f;border-radius:14px;padding:12px 16px;margin-bottom:16px;font-size:13.5px;line-height:1.5}
 .crm-warn b{color:#b42318}
+.crm-warn .link{color:#b42318;text-decoration:underline;font-size:13.5px;margin-left:4px}
+.qdlg{width:min(640px,94vw);max-height:86vh}
+.qdlg-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:4px}
+.qlist{display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow:auto}
+.qitem{border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.qtop{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.qtop b{color:var(--navy);font-size:15px}
+.qtop span{color:var(--muted);font-size:12.5px}
+.qlinks{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.qlinks a{border:1px solid var(--line);border-radius:10px;padding:5px 10px;font-weight:600;font-size:13px;color:var(--navy)}
+.qlinks a.wa{color:#128c4a;border-color:#c9ecd7}
+.qlinks a.tg{color:#1a87c4;border-color:#cbe7f6}
+.qinfo{font-size:13px;color:#3b4560;margin-top:8px}
+.qmsg{font-size:13.5px;background:#f4f6fa;border-radius:10px;padding:8px 10px;margin-top:8px;white-space:pre-wrap;word-break:break-word}

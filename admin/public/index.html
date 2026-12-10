@@ -318,6 +318,13 @@
 <div class="toasts" id="toasts"></div>
 
 <!-- окно ввода (ссылка, тема статьи) -->
+<!-- заявки, которые ждут отправки в CRM -->
+<dialog class="dlg qdlg" id="queueDlg">
+  <div class="qdlg-head"><h3>Заявки, которые ещё не в CRM</h3><button class="link" type="button" id="queueClose">Закрыть</button></div>
+  <p>Они сохранены на сервере и уйдут в CRM сами, как только она начнёт принимать заявки. А пока можно связаться с людьми напрямую.</p>
+  <div class="qlist" id="queueList"></div>
+</dialog>
+
 <dialog class="dlg" id="dlg">
   <form method="dialog" id="dlgForm">
     <h3 id="dlgTitle"></h3>
