@@ -170,7 +170,7 @@ tar czf ~/beengo-articles-$(date +%F).tar.gz -C /var/lib/beengo-admin .
 Ключ вставляется на сервере в `/etc/beengo-admin.env`. Команда ниже спросит ключ (на экране он
 не виден, в историю команд не попадёт), впишет его и перезапустит админку.
 
-Для Gemini (ключ начинается с `AIza`, берётся в aistudio.google.com → Get API key):
+Для Gemini (ключ из aistudio.google.com → API Keys; начинается с `AQ.` или `AIza`):
 
 ```bash
 read -rsp "Вставьте ключ и нажмите Enter: " K; echo; grep -q '^GEMINI_API_KEY=' /etc/beengo-admin.env && sed -i "s#^GEMINI_API_KEY=.*#GEMINI_API_KEY=$K#" /etc/beengo-admin.env || echo "GEMINI_API_KEY=$K" >> /etc/beengo-admin.env; unset K; systemctl restart beengo-admin && echo готово
