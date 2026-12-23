@@ -8,7 +8,7 @@
    • /api/...           — сохранение статей, загрузка картинок, ИИ, Telegram (только после входа)
    • /data/articles.json — опубликованные статьи для сайта (публично)
    • /data/site-texts.js — правки текстов главной, дата приёма, телефон и ссылки (публично)
-   • /api/lead           — приём заявок с форм сайта и передача в CRM (публично, с защитой от спама)
+   • /api/lead           — приём заявок с форм сайта: сохраняются в админке и передаются в CRM (публично, с защитой от спама)
    • /uploads/...       — обложки и картинки статей (публично)
 
   Настройки — переменные окружения (см. admin/.env.example).
@@ -32,6 +32,7 @@ const UPLOAD_DIR = path.join(PUBLIC_DIR, 'uploads');
 const STORE = path.join(DATA_DIR, 'store.json');
 const TEXTS_FILE = path.join(DATA_DIR, 'texts.json');
 const CRM_QUEUE = path.join(DATA_DIR, 'crm-queue.json');
+const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const SITE_URL = (env.SITE_URL || 'https://beengoclient.com').replace(/\/+$/, '');
 const ADMIN_USER = env.ADMIN_USER || 'admin';
@@ -304,6 +305,7 @@ async function initCrm() {
     try { crmQueue = JSON.parse(await fsp.readFile(CRM_QUEUE, 'utf8')); }
     catch (e) { console.error('Не удалось прочитать ' + CRM_QUEUE + ': ' + e.message); }
   }
+  await initLeads();
   if (!CRM_URL) console.log('CRM_URL не указан: заявки будут ждать в очереди, пока его не добавят.');
   setInterval(flushCrm, CRM_RETRY_MS).unref();
   flushCrm();
@@ -356,7 +358,7 @@ async function postCrm(l) {
     r = await fetch(CRM_URL, {
       method: 'POST',
       headers: Object.assign({ 'Content-Type': 'application/json', 'User-Agent': 'Beengo-Site/1.0' }, CRM_TOKEN ? { Authorization: 'Bearer ' + CRM_TOKEN } : {}),
-      body: JSON.stringify(l), signal: AbortSignal.timeout(15000),
+      body: JSON.stringify((({ attempts, ...x }) => x)(l)), signal: AbortSignal.timeout(15000),
     });
   } catch (e) { throw new Error(e && e.name === 'TimeoutError' ? 'CRM не ответила за 15 секунд' : 'Сервер сайта не может связаться с CRM (' + CRM_URL.replace(/^(https?:\/\/[^/]+).*$/, '$1') + ')'); }
   if (!r.ok) { const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160); throw new Error(`CRM ответила ошибкой ${r.status}${t ? ': ' + t : ''}`); }
@@ -372,21 +374,62 @@ async function flushCrm() {
       catch (e) {
         l.attempts = (l.attempts || 0) + 1;
         crmLast = { ok: false, at: new Date().toISOString(), error: e.message };
+        markCrm(l.id, false, e.message);
         console.error(`Заявка ${l.id} не доставлена в CRM (попытка ${l.attempts}): ${e.message}`);
         break;
       }
       crmQueue.shift(); crmLast = { ok: true, at: new Date().toISOString(), error: '' };
+      markCrm(l.id, true);
     }
-  } finally { await saveQueue().catch(e => console.error(e)); crmBusy = false; }
+  } finally { await saveQueue().catch(e => console.error(e)); await saveLeads().catch(e => console.error(e)); crmBusy = false; }
 }
 function crmStatus() { return { on: !!CRM_URL, waiting: crmQueue.length, last: crmLast }; }
+
+// ---------- заявки в админке: та же заявка, что уходит в CRM, плюс статус, заметка и отметка о доставке в CRM
+let leads = { items: [] };
+async function saveLeads() {
+  if (leads.items.length > 5000) leads.items = leads.items.slice(-5000);
+  const tmp = LEADS_FILE + '.tmp';
+  await fsp.writeFile(tmp, JSON.stringify(leads, null, 1));
+  await fsp.rename(tmp, LEADS_FILE);
+}
+const leadRecord = l => { const { attempts, ...x } = l; return Object.assign(x, { status: 'new', note: '', crm: { sent: false } }); };
+async function initLeads() {
+  if (fs.existsSync(LEADS_FILE)) {
+    try { leads = Object.assign({ items: [] }, JSON.parse(await fsp.readFile(LEADS_FILE, 'utf8'))); }
+    catch (e) { console.error('Не удалось прочитать ' + LEADS_FILE + ': ' + e.message); }
+  } else if (crmQueue.length) {
+    // заявки, которые пришли, пока раздела не было, — показываем их тоже
+    leads.items = crmQueue.map(leadRecord); await saveLeads();
+  }
+}
+// отметить у заявки в админке, дошла ли она до CRM
+function markCrm(id, ok, error) {
+  const r = leads.items.find(x => x.id === id); if (!r) return;
+  r.crm = ok ? { sent: true, at: new Date().toISOString() } : { sent: false, at: new Date().toISOString(), error };
+}
+function leadsView() {
+  const counts = { all: leads.items.length, new: 0, work: 0, done: 0 };
+  leads.items.forEach(l => { counts[l.status] = (counts[l.status] || 0) + 1; });
+  return { items: leads.items.slice().reverse(), counts, crm: crmStatus() };
+}
+function csvOf(items) {
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const st = { new: 'Новая', work: 'В работе', done: 'Готово' };
+  const head = ['Дата', 'Статус', 'Форма', 'Имя', 'Телефон', 'Телеграм', 'Чек-лист прислать в', 'Программа', 'Образование', 'Бюджет', 'Языки', 'Сообщение', 'Версия сайта', 'utm_source', 'utm_medium', 'utm_campaign', 'В CRM', 'Заметка'];
+  const rows = items.map(l => [new Date(l.created_at).toLocaleString('ru-RU', { timeZone: 'Asia/Almaty' }), st[l.status] || l.status, l.form_title, l.name, l.phone, l.telegram ? '@' + l.telegram : '',
+    l.checklist_channel === 'telegram' ? 'Телеграм' : l.checklist_channel === 'whatsapp' ? 'WhatsApp' : '', l.program,
+    (l.quiz || {}).education, (l.quiz || {}).budget, (l.quiz || {}).languages, l.message, (l.site_lang || '').toUpperCase(),
+    (l.utm || {}).utm_source, (l.utm || {}).utm_medium, (l.utm || {}).utm_campaign, l.crm && l.crm.sent ? 'да' : 'нет', l.note]);
+  return '\ufeff' + [head].concat(rows).map(r => r.map(q).join(';')).join('\r\n');
+}
 
 // ---------- резервные копии: раз в сутки копия статей, текстов и очереди заявок для CRM, храним 30 дней
 async function backup() {
   try {
     const day = new Date().toISOString().slice(0, 10), dir = path.join(BACKUP_DIR, day);
     await fsp.mkdir(dir, { recursive: true });
-    for (const f of [STORE, TEXTS_FILE, CRM_QUEUE]) if (fs.existsSync(f)) await fsp.copyFile(f, path.join(dir, path.basename(f)));
+    for (const f of [STORE, TEXTS_FILE, CRM_QUEUE, LEADS_FILE]) if (fs.existsSync(f)) await fsp.copyFile(f, path.join(dir, path.basename(f)));
     const old = (await fsp.readdir(BACKUP_DIR)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().slice(0, -30);
     for (const d of old) await fsp.rm(path.join(BACKUP_DIR, d), { recursive: true, force: true });
   } catch (e) { console.error('Резервная копия не сделана: ' + e.message); }
@@ -691,6 +734,7 @@ async function api(req, res, url) {
     const l = cleanLead(b, req);
     if (typeof l === 'string') return send(res, 400, { error: l });
     // сначала надёжно сохраняем в очередь, потом отвечаем посетителю и отправляем в CRM
+    leads.items.push(leadRecord(l)); await saveLeads();
     crmQueue.push(l); await saveQueue();
     send(res, 200, { ok: true });
     flushCrm();
@@ -713,9 +757,32 @@ async function api(req, res, url) {
   // защита от подделки запросов с чужих сайтов
   if (m !== 'GET' && req.headers['x-beengo'] !== '1') return send(res, 403, { error: 'Запрос отклонён' });
 
-  // заявки, которые ждут отправки в CRM (чтобы с ними можно было связаться, пока CRM не принимает)
-  if (p === '/api/crm/queue' && m === 'GET') return send(res, 200, { items: crmQueue.slice().reverse().map(l => ({ id: l.id, created_at: l.created_at, form_title: l.form_title, name: l.name, phone: l.phone, phone_digits: l.phone_digits, telegram: l.telegram, checklist_channel: l.checklist_channel, program: l.program, message: l.message, quiz: l.quiz, site_lang: l.site_lang, attempts: l.attempts || 0 })), status: crmStatus() });
-  if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!AI, aiImage: !!AI, aiName: AI_NAME, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS, crm: crmStatus() });
+  // ---------- заявки (раздел «Заявки» в админке)
+  if (p === '/api/leads' && m === 'GET') return send(res, 200, leadsView());
+  if (p === '/api/leads.csv' && m === 'GET') {
+    const st = url.searchParams.get('status');
+    const items = leads.items.filter(l => !st || st === 'all' || l.status === st).slice().reverse();
+    return send(res, 200, csvOf(items), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="beengo-zayavki-${new Date().toISOString().slice(0, 10)}.csv"` });
+  }
+  const lm = p.match(/^\/api\/leads\/([a-z0-9-]+)$/);
+  if (lm) {
+    const l = leads.items.find(x => x.id === lm[1]);
+    if (!l) return send(res, 404, { error: 'Заявка не найдена' });
+    if (m === 'POST') {
+      const b = await readBody(req, 4000);
+      if (['new', 'work', 'done'].includes(b.status)) l.status = b.status;
+      if (typeof b.note === 'string') l.note = b.note.trim().slice(0, 1000);
+      await saveLeads(); return send(res, 200, leadsView());
+    }
+    if (m === 'DELETE') {
+      // удалённая заявка (например, спам) не уходит и в CRM, если ещё не ушла
+      leads.items = leads.items.filter(x => x !== l);
+      const before = crmQueue.length; crmQueue = crmQueue.filter(x => x.id !== l.id);
+      await saveLeads(); if (crmQueue.length !== before) await saveQueue();
+      return send(res, 200, leadsView());
+    }
+  }
+  if (p === '/api/me') return send(res, 200, { user: ADMIN_USER, ai: !!AI, aiImage: !!AI, aiName: AI_NAME, telegram: !!(TG_TOKEN && TG_CHAT), cats: CATS, crm: crmStatus(), newLeads: leads.items.filter(l => l.status === 'new').length });
   if (p === '/api/status' && m === 'GET') return send(res, 200, await checkConnections(false));
   if (p === '/api/articles' && m === 'GET') {
     return send(res, 200, { articles: store.articles.map(a => ({ id: a.id, cat: a.cat, status: a.status, featured: a.featured, date: a.date, updated: a.updated, cover: a.cover, title: a.ru.title, en: !!(a.en && a.en.title) })).sort((x, y) => (y.updated || '').localeCompare(x.updated || '')) });

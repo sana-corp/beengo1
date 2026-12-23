@@ -28,6 +28,7 @@
   <aside class="side">
     <div class="side-top"><img src="/assets/logo.svg" alt="beengo"><span>Админ-панель</span></div>
     <nav class="side-nav">
+      <a href="#/leads" data-nav="leads"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>Заявки<b class="nav-badge" id="leadBadge" hidden></b></a>
       <a href="#/" class="on" data-nav="list"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>Статьи</a>
       <a href="#/site" data-nav="site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Редактор сайта</a>
       <a href="/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>Открыть сайт</a>
@@ -155,6 +156,21 @@
         <button class="btn" id="btnPreview" type="button"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Предпросмотр на сайте</button>
         <button class="btn primary" id="btnPublish" type="button"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>Опубликовать</button>
       </div>
+    </section>
+
+    <!-- заявки -->
+    <section class="view" id="viewLeads" hidden>
+      <div class="crumbs">Сайт <i>/</i> Заявки</div>
+      <div class="list-head">
+        <h1>Заявки</h1>
+        <a class="btn" id="leadsCsv" href="/api/leads.csv" download><svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Скачать таблицу</a>
+      </div>
+      <p class="leads-note" id="leadsNote">Все заявки с сайта сохраняются здесь и одновременно отправляются в CRM.</p>
+      <div class="list-tools">
+        <div class="seg" id="leadFilter"><button class="on" data-s="all">Все <small></small></button><button data-s="new">Новые <small></small></button><button data-s="work">В работе <small></small></button><button data-s="done">Готово <small></small></button></div>
+        <input class="input search" id="leadSearch" placeholder="Поиск по имени, телефону, нику">
+      </div>
+      <div class="leads" id="leads"></div>
     </section>
 
     <!-- редактор сайта -->
@@ -318,13 +334,6 @@
 <div class="toasts" id="toasts"></div>
 
 <!-- окно ввода (ссылка, тема статьи) -->
-<!-- заявки, которые ждут отправки в CRM -->
-<dialog class="dlg qdlg" id="queueDlg">
-  <div class="qdlg-head"><h3>Заявки, которые ещё не в CRM</h3><button class="link" type="button" id="queueClose">Закрыть</button></div>
-  <p>Они сохранены на сервере и уйдут в CRM сами, как только она начнёт принимать заявки. А пока можно связаться с людьми напрямую.</p>
-  <div class="qlist" id="queueList"></div>
-</dialog>
-
 <dialog class="dlg" id="dlg">
   <form method="dialog" id="dlgForm">
     <h3 id="dlgTitle"></h3>

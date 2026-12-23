@@ -117,7 +117,7 @@ async function boot() {
   try { ME = await api('GET', '/api/me'); } catch { return showLogin(); }
   $('#login').hidden = true; $('#app').hidden = false;
   $('#userName').textContent = ME.user; $('#ava').textContent = (ME.user[0] || 'A').toUpperCase();
-  aiInit(); route(); crmWarn(ME.crm);
+  aiInit(); route(); crmWarn(ME.crm); setBadge(ME.newLeads);
 }
 
 // ---------- маршруты
@@ -127,6 +127,7 @@ async function route() {
   const h = location.hash;
   const m = h.match(/^#\/edit\/([a-z0-9-]+)/);
   if (h === '#/site') return showSite();
+  if (h === '#/leads') return showLeads();
   if (h === '#/new') return openEditor(null);
   if (m) return openEditor(m[1]);
   showList();
@@ -142,7 +143,7 @@ addEventListener('hashchange', () => {
 });
 function leaveGuard() { return false; }
 addEventListener('beforeunload', e => { if (editorDirty || pickDirty()) { e.preventDefault(); e.returnValue = ''; } });
-function hideViews() { ['#viewList', '#viewEdit', '#viewSite'].forEach(v => { $(v).hidden = true; }); $('#app').classList.remove('site-mode'); }
+function hideViews() { ['#viewList', '#viewEdit', '#viewSite', '#viewLeads'].forEach(v => { $(v).hidden = true; }); $('#app').classList.remove('site-mode', 'leads-mode'); }
 function setNav(n) { $$('.side-nav a[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === n)); }
 
 // ---------- список статей
@@ -749,28 +750,80 @@ function crmWarn(c) {
   let t = '';
   if (!c.on) t = c.waiting ? `<b>CRM не подключена.</b> С сайта пришло заявок: ${c.waiting}. Они сохранены на сервере и уйдут в CRM, как только в настройках сервера появится адрес CRM (CRM_URL).` : '';
   else if (c.waiting) t = `<b>${c.waiting} ${c.waiting === 1 ? 'заявка не дошла' : 'заявки не дошли'} до CRM.</b> ${escH(c.last && c.last.error || '')}. Заявки сохранены на сервере и отправляются повторно каждые 5 минут.`;
-  if (t && c.waiting) t += ' <button class="link" type="button" id="queueShow">Показать заявки</button>';
+  if (t && c.waiting) t += ' <a class="link" href="#/leads">Открыть заявки</a>';
   w.innerHTML = t; w.hidden = !t;
 }
-// список заявок, которые ждут отправки в CRM
-async function showQueue() {
-  let r; try { r = await api('GET', '/api/crm/queue'); } catch (e) { return toast(e.message, 'err'); }
-  const Q = { education: 'Образование', budget: 'Бюджет', languages: 'Языки' };
-  $('#queueList').innerHTML = r.items.length ? r.items.map(l => {
-    const links = [
-      l.phone ? `<a class="wa" href="https://wa.me/${escH(l.phone_digits)}" target="_blank" rel="noopener">WhatsApp ${escH(l.phone)}</a><a href="tel:+${escH(l.phone_digits)}">Позвонить</a>` : '',
+setInterval(async () => { if (!ME || $('#app').hidden) return; try { ME = await api('GET', '/api/me'); crmWarn(ME.crm); setBadge(ME.newLeads); } catch {} }, 120000);
+
+// ---------- заявки с сайта: хранятся здесь и одновременно уходят в CRM
+let LEADS = null, leadF = 'all';
+const ST = { new: 'Новая', work: 'В работе', done: 'Готово' };
+const QZ = { education: 'Образование', budget: 'Бюджет', languages: 'Языки' };
+function setBadge(n) { const b = $('#leadBadge'); b.textContent = n > 99 ? '99+' : String(n || ''); b.hidden = !n; }
+async function showLeads() {
+  hideViews(); $('#viewLeads').hidden = false; $('#app').classList.add('leads-mode'); setNav('leads');
+  document.title = 'Заявки — админ-панель';
+  await loadLeads();
+}
+async function loadLeads(quiet) {
+  try { LEADS = await api('GET', '/api/leads'); }
+  catch (e) { if (!quiet) toast(e.message, 'err'); return; }
+  setBadge(LEADS.counts.new); crmWarn(LEADS.crm);
+  // не перерисовываем, пока менеджер печатает заметку
+  if (!$('#viewLeads').hidden && !(document.activeElement && document.activeElement.closest('#leads'))) renderLeads();
+}
+setInterval(() => { if (ME && !$('#app').hidden) loadLeads(true); }, 60000);
+$('#leadFilter').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; leadF = b.dataset.s; segOn('leadFilter', 's', leadF); renderLeads(); });
+$('#leadSearch').addEventListener('input', () => renderLeads());
+function crmChip(l) {
+  if (!LEADS.crm.on) return '<span class="lc-crm wait" title="Адрес CRM не указан в настройках сервера">ждёт отправки в CRM</span>';
+  if (l.crm && l.crm.sent) return '<span class="lc-crm ok">✓ в CRM</span>';
+  return `<span class="lc-crm bad" title="${escH((l.crm && l.crm.error) || '')}">не дошла до CRM — повторим</span>`;
+}
+function renderLeads() {
+  if (!LEADS) return;
+  const c = LEADS.counts;
+  $$('#leadFilter button').forEach(b => { $('small', b).textContent = c[b.dataset.s] || ''; });
+  $('#leadsCsv').href = '/api/leads.csv' + (leadF === 'all' ? '' : '?status=' + leadF);
+  $('#leadsNote').textContent = LEADS.crm.on ? 'Все заявки с сайта сохраняются здесь и одновременно отправляются в CRM.' : 'Все заявки с сайта сохраняются здесь. В CRM они уйдут, когда на сервере будет указан её адрес.';
+  const q = nrm($('#leadSearch').value).toLowerCase(), qd = q.replace(/\D/g, '');
+  const list = LEADS.items.filter(l => (leadF === 'all' || l.status === leadF) && (!q
+    || [l.name, l.telegram, l.message, l.note].join(' ').toLowerCase().includes(q) || (qd.length >= 3 && String(l.phone_digits || '').includes(qd))));
+  $('#leads').innerHTML = list.length ? list.map(l => {
+    const d = escH(l.phone_digits || '');
+    const contacts = [
+      l.phone ? `<a class="wa" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp ${escH(l.phone)}</a><a href="tel:+${d}">Позвонить</a>` : '',
       l.telegram ? `<a class="tg" href="https://t.me/${escH(l.telegram)}" target="_blank" rel="noopener">Телеграм @${escH(l.telegram)}</a>` : '',
     ].join('');
     const info = [];
-    if (l.checklist_channel) info.push(`Чек-лист прислать в: ${l.checklist_channel === 'telegram' ? 'Телеграм' : 'WhatsApp'}`);
-    if (l.program) info.push('Программа: ' + escH(l.program));
-    for (const k in l.quiz || {}) info.push(`${Q[k] || k}: ${escH(l.quiz[k])}`);
-    if (l.site_lang === 'en') info.push('Версия сайта: английская');
-    return `<div class="qitem"><div class="qtop"><b>${escH(l.name || 'Без имени')}</b><span>${escH(l.form_title || '')} · ${fmtTime(l.created_at)}</span></div>
-      <div class="qlinks">${links}</div>${info.length ? `<div class="qinfo">${info.join(' · ')}</div>` : ''}${l.message ? `<div class="qmsg">${escH(l.message)}</div>` : ''}</div>`;
-  }).join('') : '<p>Все заявки уже доставлены в CRM.</p>';
-  $('#queueDlg').showModal();
+    if (l.checklist_channel) info.push(`<span><b>Чек-лист прислать в:</b> ${l.checklist_channel === 'telegram' ? 'Телеграм' : 'WhatsApp'}</span>`);
+    if (l.program) info.push(`<span><b>Программа:</b> ${escH(l.program)}</span>`);
+    for (const k in l.quiz || {}) info.push(`<span><b>${QZ[k] || escH(k)}:</b> ${escH(l.quiz[k])}</span>`);
+    if (l.utm && l.utm.utm_source) info.push(`<span><b>Откуда:</b> ${escH([l.utm.utm_source, l.utm.utm_medium, l.utm.utm_campaign].filter(Boolean).join(' / '))}</span>`);
+    if (l.site_lang === 'en') info.push('<span><b>Версия сайта:</b> английская</span>');
+    return `<div class="lead-card st-${l.status}" data-id="${escH(l.id)}">
+      <div class="lc-top"><span class="lc-name">${escH(l.name || 'Без имени')}</span><span class="lc-form">${escH(l.form_title || '')}</span><span class="lc-time">· ${fmtTime(l.created_at)}</span></div>
+      <div class="lc-contacts">${contacts}</div>
+      ${info.length ? `<div class="lc-info">${info.join('')}</div>` : ''}
+      ${l.message ? `<div class="lc-msg">${escH(l.message)}</div>` : ''}
+      <textarea class="lc-note" rows="1" placeholder="Заметка менеджера (видно только в админке)">${escH(l.note || '')}</textarea>
+      <div class="lc-side">
+        <select class="s-${l.status}" data-status>${Object.entries(ST).map(([k, v]) => `<option value="${k}"${k === l.status ? ' selected' : ''}>${v}</option>`).join('')}</select>
+        ${crmChip(l)}
+        <button class="link danger" type="button" data-del-lead>Удалить</button>
+      </div>
+    </div>`;
+  }).join('') : `<div class="empty">${LEADS.items.length ? 'Ничего не найдено' : 'Заявок пока нет. Как только кто-то заполнит форму на сайте, она появится здесь.'}</div>`;
 }
-$('#crmWarn').addEventListener('click', e => { if (e.target.closest('#queueShow')) showQueue(); });
-$('#queueClose').onclick = () => $('#queueDlg').close();
-setInterval(async () => { if (!ME || $('#app').hidden) return; try { ME = await api('GET', '/api/me'); crmWarn(ME.crm); } catch {} }, 120000);
+$('#leads').addEventListener('change', async e => {
+  const card = e.target.closest('.lead-card'); if (!card) return;
+  try {
+    if (e.target.matches('[data-status]')) { LEADS = await api('POST', '/api/leads/' + card.dataset.id, { status: e.target.value }); setBadge(LEADS.counts.new); renderLeads(); }
+    if (e.target.matches('.lc-note')) { LEADS = await api('POST', '/api/leads/' + card.dataset.id, { note: e.target.value }); toast('Заметка сохранена', 'ok'); }
+  } catch (er) { toast(er.message, 'err'); }
+});
+$('#leads').addEventListener('click', async e => {
+  const card = e.target.closest('.lead-card'); if (!card || !e.target.closest('[data-del-lead]')) return;
+  if ((await askChoice('Удалить заявку?', 'Она пропадёт из списка. Если она ещё не ушла в CRM, туда она тоже не уйдёт.', 'Удалить', 'Отмена')) !== 'ok') return;
+  try { LEADS = await api('DELETE', '/api/leads/' + card.dataset.id); setBadge(LEADS.counts.new); renderLeads(); } catch (er) { toast(er.message, 'err'); }
+});
