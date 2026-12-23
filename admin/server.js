@@ -757,12 +757,12 @@ async function api(req, res, url) {
   // защита от подделки запросов с чужих сайтов
   if (m !== 'GET' && req.headers['x-beengo'] !== '1') return send(res, 403, { error: 'Запрос отклонён' });
 
-  // ---------- заявки (раздел «Заявки» в админке)
+  // ---------- заявки с сайта (раздел «Лиды» в админке)
   if (p === '/api/leads' && m === 'GET') return send(res, 200, leadsView());
   if (p === '/api/leads.csv' && m === 'GET') {
     const st = url.searchParams.get('status');
     const items = leads.items.filter(l => !st || st === 'all' || l.status === st).slice().reverse();
-    return send(res, 200, csvOf(items), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="beengo-zayavki-${new Date().toISOString().slice(0, 10)}.csv"` });
+    return send(res, 200, csvOf(items), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="beengo-lidy-${new Date().toISOString().slice(0, 10)}.csv"` });
   }
   const lm = p.match(/^\/api\/leads\/([a-z0-9-]+)$/);
   if (lm) {

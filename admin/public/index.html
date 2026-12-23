@@ -28,7 +28,7 @@
   <aside class="side">
     <div class="side-top"><img src="/assets/logo.svg" alt="beengo"><span>Админ-панель</span></div>
     <nav class="side-nav">
-      <a href="#/leads" data-nav="leads"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>Заявки<b class="nav-badge" id="leadBadge" hidden></b></a>
+      <a href="#/leads" data-nav="leads"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>Лиды<b class="nav-badge" id="leadBadge" hidden></b></a>
       <a href="#/" class="on" data-nav="list"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>Статьи</a>
       <a href="#/site" data-nav="site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Редактор сайта</a>
       <a href="/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>Открыть сайт</a>
@@ -158,14 +158,14 @@
       </div>
     </section>
 
-    <!-- заявки -->
+    <!-- лиды (заявки с сайта) -->
     <section class="view" id="viewLeads" hidden>
-      <div class="crumbs">Сайт <i>/</i> Заявки</div>
+      <div class="crumbs">Сайт <i>/</i> Лиды</div>
       <div class="list-head">
-        <h1>Заявки</h1>
+        <h1>Лиды</h1>
         <a class="btn" id="leadsCsv" href="/api/leads.csv" download><svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Скачать таблицу</a>
       </div>
-      <p class="leads-note" id="leadsNote">Все заявки с сайта сохраняются здесь и одновременно отправляются в CRM.</p>
+      <p class="leads-note" id="leadsNote">Все заявки с сайта сохраняются здесь как лиды и одновременно отправляются в CRM.</p>
       <div class="list-tools">
         <div class="seg" id="leadFilter"><button class="on" data-s="all">Все <small></small></button><button data-s="new">Новые <small></small></button><button data-s="work">В работе <small></small></button><button data-s="done">Готово <small></small></button></div>
         <input class="input search" id="leadSearch" placeholder="Поиск по имени, телефону, нику">

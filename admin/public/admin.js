@@ -750,19 +750,19 @@ function crmWarn(c) {
   let t = '';
   if (!c.on) t = c.waiting ? `<b>CRM не подключена.</b> С сайта пришло заявок: ${c.waiting}. Они сохранены на сервере и уйдут в CRM, как только в настройках сервера появится адрес CRM (CRM_URL).` : '';
   else if (c.waiting) t = `<b>${c.waiting} ${c.waiting === 1 ? 'заявка не дошла' : 'заявки не дошли'} до CRM.</b> ${escH(c.last && c.last.error || '')}. Заявки сохранены на сервере и отправляются повторно каждые 5 минут.`;
-  if (t && c.waiting) t += ' <a class="link" href="#/leads">Открыть заявки</a>';
+  if (t && c.waiting) t += ' <a class="link" href="#/leads">Открыть лиды</a>';
   w.innerHTML = t; w.hidden = !t;
 }
 setInterval(async () => { if (!ME || $('#app').hidden) return; try { ME = await api('GET', '/api/me'); crmWarn(ME.crm); setBadge(ME.newLeads); } catch {} }, 120000);
 
-// ---------- заявки с сайта: хранятся здесь и одновременно уходят в CRM
+// ---------- лиды: заявки с сайта, хранятся здесь и одновременно уходят в CRM
 let LEADS = null, leadF = 'all';
 const ST = { new: 'Новая', work: 'В работе', done: 'Готово' };
 const QZ = { education: 'Образование', budget: 'Бюджет', languages: 'Языки' };
 function setBadge(n) { const b = $('#leadBadge'); b.textContent = n > 99 ? '99+' : String(n || ''); b.hidden = !n; }
 async function showLeads() {
   hideViews(); $('#viewLeads').hidden = false; $('#app').classList.add('leads-mode'); setNav('leads');
-  document.title = 'Заявки — админ-панель';
+  document.title = 'Лиды — админ-панель';
   await loadLeads();
 }
 async function loadLeads(quiet) {
@@ -785,7 +785,7 @@ function renderLeads() {
   const c = LEADS.counts;
   $$('#leadFilter button').forEach(b => { $('small', b).textContent = c[b.dataset.s] || ''; });
   $('#leadsCsv').href = '/api/leads.csv' + (leadF === 'all' ? '' : '?status=' + leadF);
-  $('#leadsNote').textContent = LEADS.crm.on ? 'Все заявки с сайта сохраняются здесь и одновременно отправляются в CRM.' : 'Все заявки с сайта сохраняются здесь. В CRM они уйдут, когда на сервере будет указан её адрес.';
+  $('#leadsNote').textContent = LEADS.crm.on ? 'Все заявки с сайта сохраняются здесь как лиды и одновременно отправляются в CRM.' : 'Все заявки с сайта сохраняются здесь как лиды. В CRM они уйдут, когда на сервере будет указан её адрес.';
   const q = nrm($('#leadSearch').value).toLowerCase(), qd = q.replace(/\D/g, '');
   const list = LEADS.items.filter(l => (leadF === 'all' || l.status === leadF) && (!q
     || [l.name, l.telegram, l.message, l.note].join(' ').toLowerCase().includes(q) || (qd.length >= 3 && String(l.phone_digits || '').includes(qd))));
@@ -813,7 +813,7 @@ function renderLeads() {
         <button class="link danger" type="button" data-del-lead>Удалить</button>
       </div>
     </div>`;
-  }).join('') : `<div class="empty">${LEADS.items.length ? 'Ничего не найдено' : 'Заявок пока нет. Как только кто-то заполнит форму на сайте, она появится здесь.'}</div>`;
+  }).join('') : `<div class="empty">${LEADS.items.length ? 'Ничего не найдено' : 'Лидов пока нет. Как только кто-то заполнит форму на сайте, он появится здесь.'}</div>`;
 }
 $('#leads').addEventListener('change', async e => {
   const card = e.target.closest('.lead-card'); if (!card) return;
@@ -824,6 +824,6 @@ $('#leads').addEventListener('change', async e => {
 });
 $('#leads').addEventListener('click', async e => {
   const card = e.target.closest('.lead-card'); if (!card || !e.target.closest('[data-del-lead]')) return;
-  if ((await askChoice('Удалить заявку?', 'Она пропадёт из списка. Если она ещё не ушла в CRM, туда она тоже не уйдёт.', 'Удалить', 'Отмена')) !== 'ok') return;
+  if ((await askChoice('Удалить лид?', 'Он пропадёт из списка. Если он ещё не ушёл в CRM, туда он тоже не уйдёт.', 'Удалить', 'Отмена')) !== 'ok') return;
   try { LEADS = await api('DELETE', '/api/leads/' + card.dataset.id); setBadge(LEADS.counts.new); renderLeads(); } catch (er) { toast(er.message, 'err'); }
 });

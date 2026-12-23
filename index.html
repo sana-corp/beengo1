@@ -3113,7 +3113,7 @@ html.dd-on .wa-float,html.cpk-on .wa-float{opacity:0!important;pointer-events:no
           <option value="+380">🇺🇦 +380</option>
           <option value="+86">🇨🇳 +86</option>
         </select>
-        <input type="tel" id="dlPhone" placeholder="777 777 00 00" inputmode="tel" autocomplete="tel-national" required>
+        <input type="tel" id="dlPhone" placeholder="777 777 77 77" inputmode="tel" autocomplete="tel-national" required>
       </div>
       <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       <button class="btn" type="submit">Скачать чек-лист бесплатно</button>
@@ -3184,7 +3184,7 @@ html.dd-on .wa-float,html.cpk-on .wa-float{opacity:0!important;pointer-events:no
           <option value="+373">🇲🇩 +373</option>
           <option value="+380">🇺🇦 +380</option>
           <option value="+86">🇨🇳 +86</option>
-        </select><input class="in" id="p1" type="tel" inputmode="tel" autocomplete="tel-national" required placeholder="777 777 00 00"></div>
+        </select><input class="in" id="p1" type="tel" inputmode="tel" autocomplete="tel-national" required placeholder="777 777 77 77"></div>
         <select class="in" aria-label="Интересующая программа">
           <option value="" selected disabled>Интересующая программа</option>
           <option>Языковой год</option><option>Колледж</option><option>Бакалавриат</option><option>Магистратура</option>
@@ -3290,7 +3290,7 @@ html.dd-on .wa-float,html.cpk-on .wa-float{opacity:0!important;pointer-events:no
           <option value="+373">🇲🇩 +373</option>
           <option value="+380">🇺🇦 +380</option>
           <option value="+86">🇨🇳 +86</option>
-        </select><input class="in" id="p2" type="tel" inputmode="tel" autocomplete="tel-national" required placeholder="777 777 00 00"></div>
+        </select><input class="in" id="p2" type="tel" inputmode="tel" autocomplete="tel-national" required placeholder="777 777 77 77"></div>
       <select class="in" id="progSel" aria-label="Интересующая программа">
         <option value="" selected disabled>Интересующая программа</option>
         <option>Языковой год</option><option>Колледж</option><option>Бакалавриат</option><option>Магистратура</option>
@@ -3598,7 +3598,7 @@ const busyBtn=(b,on)=>{if(on){b.dataset.txt=b.textContent;b.textContent=isEn()?'
 const goal=()=>{try{window.beengoGoal&&beengoGoal('lead')}catch(e){}};
 $$('.lead-form').forEach(f=>f.onsubmit=e=>{e.preventDefault();
   const b=$('button[type=submit]',f),tel=$('input[type=tel]',f),code=$('.tel-code',f),prog=$('select:not(.tel-code)',f),msg=$('textarea',f);
-  if(tel.value.replace(/\D/g,'').length<6){tel.setCustomValidity(isEn()?'Enter the full number':'Введите номер полностью');tel.reportValidity();tel.setCustomValidity('');return}
+  if(!(window.beengoPhoneOk?beengoPhoneOk(tel):tel.value.replace(/\D/g,'').length>=6)){tel.setCustomValidity(isEn()?'Enter the full number':'Введите номер полностью');tel.reportValidity();tel.setCustomValidity('');return}
   const quiz={};$$('.qz-pane[data-q]',f).forEach(p=>{const s=$('.sel',p);if(s)quiz[p.dataset.q]=s.dataset.v});
   const old=$('.send-err',f);old&&old.remove();busyBtn(b,true);
   sendLead({form:f.closest('#modal')?'quiz':'lead',name:$('input.in:not([type=tel])',f).value,phone:(code?code.value+' ':'')+tel.value,
@@ -3609,9 +3609,8 @@ $$('.lead-form').forEach(f=>f.onsubmit=e=>{e.preventDefault();
   const set=()=>{const isWa=f.ch.value==='wa';tg.hidden=isWa;wa.hidden=!isWa;nick.disabled=isWa;nick.required=!isWa;ph.disabled=!isWa;ph.required=isWa;(isWa?ph:nick).focus({preventScroll:true})};
   $$('input[name=ch]',f).forEach(r=>r.addEventListener('change',set));
   nick.addEventListener('input',()=>{nick.value=nick.value.replace(/^@+/,'').replace(/\s/g,'')});
-  ph.addEventListener('input',()=>{ph.value=ph.value.replace(/[^\d\s\-()]/g,'')});
   f.onsubmit=e=>{e.preventDefault();const isWa=f.ch.value==='wa';
-    if(isWa&&ph.value.replace(/\D/g,'').length<7){ph.setCustomValidity(isEn()?'Enter the full number':'Введите номер полностью');ph.reportValidity();ph.setCustomValidity('');return}
+    if(isWa&&!(window.beengoPhoneOk?beengoPhoneOk(ph):ph.value.replace(/\D/g,'').length>=7)){ph.setCustomValidity(isEn()?'Enter the full number':'Введите номер полностью');ph.reportValidity();ph.setCustomValidity('');return}
     const b=$('button[type=submit]',f),old=$('.send-err',f);old&&old.remove();busyBtn(b,true);
     sendLead({form:'checklist',channel:isWa?'wa':'tg',phone:isWa?$('#dlCode').value+' '+ph.value:'',telegram:isWa?'':nick.value,website:$('.hp',f).value})
     .then(()=>{goal();b.textContent=isWa?'Готово! Отправим в WhatsApp ✓':'Готово! Отправим в Телеграм ✓';b.disabled=true})
@@ -3640,5 +3639,6 @@ $('.arrow.prev').onclick=()=>show(si-1);$('.arrow.next').onclick=()=>show(si+1);
 </script>
 <script src="assets/i18n.js?v=3"></script>
 <script src="assets/phone-country.js"></script>
+<script src="assets/phone-mask.js?v=1"></script>
 </body>
 </html>
