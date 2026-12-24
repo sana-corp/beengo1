@@ -415,7 +415,7 @@ function leadsView() {
 }
 function csvOf(items) {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const st = { new: 'Новая', work: 'В работе', done: 'Готово' };
+  const st = { new: 'Новый', work: 'В работе', done: 'Обработан' };
   const head = ['Дата', 'Статус', 'Форма', 'Имя', 'Телефон', 'Телеграм', 'Чек-лист прислать в', 'Программа', 'Образование', 'Бюджет', 'Языки', 'Сообщение', 'Версия сайта', 'utm_source', 'utm_medium', 'utm_campaign', 'В CRM', 'Заметка'];
   const rows = items.map(l => [new Date(l.created_at).toLocaleString('ru-RU', { timeZone: 'Asia/Almaty' }), st[l.status] || l.status, l.form_title, l.name, l.phone, l.telegram ? '@' + l.telegram : '',
     l.checklist_channel === 'telegram' ? 'Телеграм' : l.checklist_channel === 'whatsapp' ? 'WhatsApp' : '', l.program,

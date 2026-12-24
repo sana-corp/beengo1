@@ -160,17 +160,20 @@
 
     <!-- лиды (заявки с сайта) -->
     <section class="view" id="viewLeads" hidden>
-      <div class="crumbs">Сайт <i>/</i> Лиды</div>
-      <div class="list-head">
-        <h1>Лиды</h1>
+      <div class="ld-head">
+        <div>
+          <div class="crumbs">Сайт <i>/</i> Лиды</div>
+          <h1>Лиды</h1>
+          <p class="ld-sub" id="leadsNote"></p>
+        </div>
         <a class="btn" id="leadsCsv" href="/api/leads.csv" download><svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Скачать таблицу</a>
       </div>
-      <p class="leads-note" id="leadsNote">Все заявки с сайта сохраняются здесь как лиды и одновременно отправляются в CRM.</p>
-      <div class="list-tools">
-        <div class="seg" id="leadFilter"><button class="on" data-s="all">Все <small></small></button><button data-s="new">Новые <small></small></button><button data-s="work">В работе <small></small></button><button data-s="done">Готово <small></small></button></div>
-        <input class="input search" id="leadSearch" placeholder="Поиск по имени, телефону, нику">
+      <div class="ld-stats" id="ldStats"></div>
+      <div class="ld-tools">
+        <label class="ld-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="leadSearch" placeholder="Поиск по имени, телефону, нику" autocomplete="off"></label>
+        <div class="seg ld-view" id="leadView"><button type="button" data-v="grid" title="Сеткой"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg></button><button type="button" data-v="list" title="Списком"><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r=".9"/><circle cx="4.8" cy="12" r=".9"/><circle cx="4.8" cy="17.5" r=".9"/></svg></button></div>
       </div>
-      <div class="leads" id="leads"></div>
+      <div class="ld-wrap grid" id="leads"></div>
     </section>
 
     <!-- редактор сайта -->
@@ -329,6 +332,12 @@
       <button class="btn primary" type="submit">Отправить</button>
     </form>
   </aside>
+</div>
+
+<!-- карточка лида -->
+<div class="ld-modal" id="ldDrawer" hidden>
+  <div class="ld-back" data-close></div>
+  <div class="ld-dialog" id="ldPanel" role="dialog" aria-modal="true" aria-label="Лид"></div>
 </div>
 
 <div class="toasts" id="toasts"></div>

@@ -756,9 +756,63 @@ function crmWarn(c) {
 setInterval(async () => { if (!ME || $('#app').hidden) return; try { ME = await api('GET', '/api/me'); crmWarn(ME.crm); setBadge(ME.newLeads); } catch {} }, 120000);
 
 // ---------- лиды: заявки с сайта, хранятся здесь и одновременно уходят в CRM
-let LEADS = null, leadF = 'all';
-const ST = { new: 'Новая', work: 'В работе', done: 'Готово' };
+let LEADS = null, leadF = 'all', openId = null;
+let leadV = (() => { try { return localStorage.getItem('beengo-leads-view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } })();
+const ST = { new: 'Новый', work: 'В работе', done: 'Обработан' };
+const ST_HINT = { new: 'Ещё не связались', work: 'Общаемся, ведём', done: 'Всё сделано' };
+const FORM_SHORT = { lead: 'Заявка', quiz: 'Разбор шансов', checklist: 'Чек-лист' };
 const QZ = { education: 'Образование', budget: 'Бюджет', languages: 'Языки' };
+// иллюстрации сайта: у каждой формы своя
+const ILL = { quiz: '/assets/opt/st1.webp', lead: '/assets/opt/st3.webp', checklist: '/assets/opt/st4.webp' };
+const ILL_STAT = { all: '/assets/opt/st3.webp', new: '/assets/opt/st1.webp', work: '/assets/opt/st2.webp', done: '/assets/opt/trophy.webp' };
+const I = {
+  wa: '<svg viewBox="0 0 24 24"><path d="M20.5 11.6a8.5 8.5 0 0 1-12.6 7.5L3.5 20.5l1.4-4.3A8.5 8.5 0 1 1 20.5 11.6z"/><path d="M9 8.6c.2-.4.4-.4.7-.4h.5c.2 0 .4 0 .5.4l.7 1.6c.1.2 0 .4-.1.6l-.5.6c-.1.1-.2.3 0 .5.6 1 1.4 1.8 2.4 2.4.2.1.4.1.5 0l.6-.6c.2-.2.4-.2.6-.1l1.6.7c.3.1.4.3.4.5v.5c0 .3 0 .5-.4.7-.5.3-1.4.6-2.3.3-1.9-.6-4.4-3-5-5-.2-.9 0-1.8.3-2.3z"/></svg>',
+  phone: '<svg viewBox="0 0 24 24"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
+  tg: '<svg viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/><path d="M9 13l8-6"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+};
+const ill = (l, cls) => `<span class="ld-ill ${cls || ''}"><img src="${ILL[l.form] || ILL.lead}" alt="" loading="lazy" decoding="async"></span>`;
+function ago(iso) {
+  const d = new Date(iso), now = new Date(), m = Math.round((now - d) / 60000);
+  const hm = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  if (m < 1) return 'только что';
+  if (m < 60) return m + ' мин назад';
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const dd = Math.round((day(now) - day(d)) / 864e5);
+  if (dd === 0) return 'сегодня, ' + hm;
+  if (dd === 1) return 'вчера, ' + hm;
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) + ', ' + hm;
+}
+const contactOf = l => l.phone || (l.telegram ? '@' + l.telegram : '—');
+const status = s => `<span class="ld-st s-${s}">${ST[s] || s}</span>`;
+function crmOf(l) {
+  if (!LEADS.crm.on) return { k: 'wait', t: 'Ждёт отправки в CRM', d: 'Адрес CRM ещё не указан в настройках сервера' };
+  if (l.crm && l.crm.sent) return { k: 'ok', t: 'Передан в CRM', d: fmtTime(l.crm.at) };
+  return { k: 'bad', t: 'Не дошёл до CRM', d: ((l.crm && l.crm.error) || 'CRM не ответила') + '. Повторяем каждые 5 минут.' };
+}
+const crmText = l => { const c = crmOf(l); return `<span class="ld-crm ${c.k}" title="${escH(c.d)}">${c.k === 'ok' ? 'В CRM' : c.t}</span>`; };
+function interestOf(l) {
+  const out = [];
+  if (l.program) out.push(l.program);
+  for (const k of ['education', 'budget', 'languages']) if (l.quiz && l.quiz[k]) out.push(l.quiz[k]);
+  if (l.checklist_channel) out.push('чек-лист в ' + (l.checklist_channel === 'telegram' ? 'Телеграм' : 'WhatsApp'));
+  return out;
+}
+const sourceOf = l => (l.utm && l.utm.utm_source) ? [l.utm.utm_source, l.utm.utm_medium].filter(Boolean).join(' · ') : '';
+function links(l) {
+  const d = escH(l.phone_digits || ''), o = [];
+  if (l.phone && l.checklist_channel !== 'telegram') o.push(['wa', `https://wa.me/${d}`, 'WhatsApp', I.wa]);
+  if (l.telegram) o.push(['tg', `https://t.me/${escH(l.telegram)}`, 'Телеграм', I.tg]);
+  if (!l.telegram && l.phone && l.checklist_channel === 'telegram') o.push(['tg', `https://t.me/+${d}`, 'Телеграм', I.tg]);
+  if (l.phone) o.push(['call', `tel:+${d}`, 'Позвонить', I.phone]);
+  return o;
+}
+const quick = l => links(l).map(([k, h, t, ic]) => `<a class="ld-q ${k}" href="${h}"${k === 'call' ? '' : ' target="_blank" rel="noopener"'} title="${t}">${ic}</a>`).join('');
+
 function setBadge(n) { const b = $('#leadBadge'); b.textContent = n > 99 ? '99+' : String(n || ''); b.hidden = !n; }
 async function showLeads() {
   hideViews(); $('#viewLeads').hidden = false; $('#app').classList.add('leads-mode'); setNav('leads');
@@ -769,62 +823,148 @@ async function loadLeads(quiet) {
   try { LEADS = await api('GET', '/api/leads'); }
   catch (e) { if (!quiet) toast(e.message, 'err'); return; }
   setBadge(LEADS.counts.new); crmWarn(LEADS.crm);
-  // не перерисовываем, пока менеджер печатает заметку
-  if (!$('#viewLeads').hidden && !(document.activeElement && document.activeElement.closest('#leads'))) renderLeads();
+  const typing = document.activeElement && document.activeElement.closest('#ldDrawer textarea');
+  if (!$('#viewLeads').hidden) renderLeads();
+  if (openId && !typing) renderDrawer();
 }
 setInterval(() => { if (ME && !$('#app').hidden) loadLeads(true); }, 60000);
-$('#leadFilter').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; leadF = b.dataset.s; segOn('leadFilter', 's', leadF); renderLeads(); });
-$('#leadSearch').addEventListener('input', () => renderLeads());
-function crmChip(l) {
-  if (!LEADS.crm.on) return '<span class="lc-crm wait" title="Адрес CRM не указан в настройках сервера">ждёт отправки в CRM</span>';
-  if (l.crm && l.crm.sent) return '<span class="lc-crm ok">✓ в CRM</span>';
-  return `<span class="lc-crm bad" title="${escH((l.crm && l.crm.error) || '')}">не дошла до CRM — повторим</span>`;
+
+function filtered() {
+  const q = nrm($('#leadSearch').value).toLowerCase(), qd = q.replace(/\D/g, '');
+  return LEADS.items.filter(l => (leadF === 'all' || l.status === leadF) && (!q
+    || [l.name, l.telegram, l.message, l.note, l.program].join(' ').toLowerCase().includes(q) || (qd.length >= 3 && String(l.phone_digits || '').includes(qd))));
 }
 function renderLeads() {
   if (!LEADS) return;
   const c = LEADS.counts;
-  $$('#leadFilter button').forEach(b => { $('small', b).textContent = c[b.dataset.s] || ''; });
+  $('#ldStats').innerHTML = [['all', 'Все лиды', c.all], ['new', 'Новые', c.new], ['work', 'В работе', c.work], ['done', 'Обработаны', c.done]]
+    .map(([k, t, n]) => `<button type="button" class="ld-stat s-${k}${leadF === k ? ' on' : ''}" data-f="${k}"><span class="ld-stat-t"><small>${t}</small><b>${n || 0}</b></span><img src="${ILL_STAT[k]}" alt="" loading="lazy" decoding="async"></button>`).join('');
   $('#leadsCsv').href = '/api/leads.csv' + (leadF === 'all' ? '' : '?status=' + leadF);
-  $('#leadsNote').textContent = LEADS.crm.on ? 'Все заявки с сайта сохраняются здесь как лиды и одновременно отправляются в CRM.' : 'Все заявки с сайта сохраняются здесь как лиды. В CRM они уйдут, когда на сервере будет указан её адрес.';
-  const q = nrm($('#leadSearch').value).toLowerCase(), qd = q.replace(/\D/g, '');
-  const list = LEADS.items.filter(l => (leadF === 'all' || l.status === leadF) && (!q
-    || [l.name, l.telegram, l.message, l.note].join(' ').toLowerCase().includes(q) || (qd.length >= 3 && String(l.phone_digits || '').includes(qd))));
-  $('#leads').innerHTML = list.length ? list.map(l => {
-    const d = escH(l.phone_digits || '');
-    const contacts = [
-      l.phone ? `<a class="wa" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp ${escH(l.phone)}</a><a href="tel:+${d}">Позвонить</a>` : '',
-      l.telegram ? `<a class="tg" href="https://t.me/${escH(l.telegram)}" target="_blank" rel="noopener">Телеграм @${escH(l.telegram)}</a>` : '',
-      !l.telegram && l.phone && l.checklist_channel === 'telegram' ? `<a class="tg" href="https://t.me/+${d}" target="_blank" rel="noopener">Телеграм по номеру</a>` : '',
-    ].join('');
-    const info = [];
-    if (l.checklist_channel) info.push(`<span><b>Чек-лист прислать в:</b> ${l.checklist_channel === 'telegram' ? 'Телеграм' : 'WhatsApp'}</span>`);
-    if (l.program) info.push(`<span><b>Программа:</b> ${escH(l.program)}</span>`);
-    for (const k in l.quiz || {}) info.push(`<span><b>${QZ[k] || escH(k)}:</b> ${escH(l.quiz[k])}</span>`);
-    if (l.utm && l.utm.utm_source) info.push(`<span><b>Откуда:</b> ${escH([l.utm.utm_source, l.utm.utm_medium, l.utm.utm_campaign].filter(Boolean).join(' / '))}</span>`);
-    if (l.site_lang === 'en') info.push('<span><b>Версия сайта:</b> английская</span>');
-    return `<div class="lead-card st-${l.status}" data-id="${escH(l.id)}">
-      <div class="lc-top"><span class="lc-name">${escH(l.name || 'Без имени')}</span><span class="lc-form">${escH(l.form_title || '')}</span><span class="lc-time">· ${fmtTime(l.created_at)}</span></div>
-      <div class="lc-contacts">${contacts}</div>
-      ${info.length ? `<div class="lc-info">${info.join('')}</div>` : ''}
-      ${l.message ? `<div class="lc-msg">${escH(l.message)}</div>` : ''}
-      <textarea class="lc-note" rows="1" placeholder="Заметка менеджера (видно только в админке)">${escH(l.note || '')}</textarea>
-      <div class="lc-side">
-        <select class="s-${l.status}" data-status>${Object.entries(ST).map(([k, v]) => `<option value="${k}"${k === l.status ? ' selected' : ''}>${v}</option>`).join('')}</select>
-        ${crmChip(l)}
-        <button class="link danger" type="button" data-del-lead>Удалить</button>
-      </div>
-    </div>`;
-  }).join('') : `<div class="empty">${LEADS.items.length ? 'Ничего не найдено' : 'Лидов пока нет. Как только кто-то заполнит форму на сайте, он появится здесь.'}</div>`;
+  $('#leadsNote').textContent = LEADS.crm.on ? 'Заявки со всех форм сайта. Каждая сохраняется здесь и сразу уходит в CRM.' : 'Заявки со всех форм сайта. В CRM они уйдут, когда на сервере будет указан её адрес.';
+  segOn('leadView', 'v', leadV);
+  const box = $('#leads'); box.className = 'ld-wrap ' + leadV;
+  const list = filtered();
+  if (!list.length) {
+    box.innerHTML = `<div class="ld-empty"><img src="/assets/opt/st4.webp" alt=""><b>${LEADS.items.length ? 'Ничего не найдено' : 'Лидов пока нет'}</b><p>${LEADS.items.length ? 'Попробуйте другой фильтр или запрос.' : 'Как только кто-то оставит заявку на сайте, она появится здесь.'}</p></div>`;
+    return;
+  }
+  if (leadV === 'grid') {
+    box.innerHTML = list.map(l => {
+      const it = interestOf(l), src = sourceOf(l);
+      return `<article class="ld-card" data-id="${escH(l.id)}" tabindex="0" role="button" aria-label="Открыть лид ${escH(l.name || '')}">
+        <header>${ill(l)}<div class="ld-who"><b>${escH(l.name || 'Без имени')}</b><small>${escH(FORM_SHORT[l.form] || '')} · ${ago(l.created_at)}</small></div>${status(l.status)}</header>
+        <div class="ld-contact">${escH(contactOf(l))}</div>
+        ${it.length ? `<p class="ld-int">${escH(it.join(' · '))}</p>` : ''}
+        ${l.message ? `<p class="ld-msg">«${escH(l.message)}»</p>` : ''}
+        ${l.note ? `<p class="ld-note">${escH(l.note)}</p>` : ''}
+        <footer>${crmText(l)}${src ? `<span class="ld-src">${escH(src)}</span>` : ''}<span class="ld-quick">${quick(l)}</span></footer>
+      </article>`;
+    }).join('');
+  } else {
+    box.innerHTML = `<div class="ld-row ld-th"><span>Лид</span><span>Контакт</span><span>Интерес</span><span>Статус</span><span>CRM</span><span></span></div>` + list.map(l => {
+      const it = interestOf(l);
+      return `<div class="ld-row" data-id="${escH(l.id)}" tabindex="0" role="button">
+        <span class="ld-cell-who">${ill(l, 'sm')}<span class="ld-who"><b>${escH(l.name || 'Без имени')}</b><small>${escH(FORM_SHORT[l.form] || '')} · ${ago(l.created_at)}</small></span></span>
+        <span class="ld-cell-contact">${escH(contactOf(l))}<span class="ld-quick">${quick(l)}</span></span>
+        <span class="ld-cell-int">${it.length ? escH(it.slice(0, 2).join(' · ')) : '<i>—</i>'}</span>
+        <span>${status(l.status)}</span>
+        <span>${crmText(l)}</span>
+        <span class="ld-go">${I.arrow}</span>
+      </div>`;
+    }).join('');
+  }
 }
-$('#leads').addEventListener('change', async e => {
-  const card = e.target.closest('.lead-card'); if (!card) return;
+$('#ldStats').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; leadF = b.dataset.f; renderLeads(); });
+$('#leadView').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (!b) return; leadV = b.dataset.v; try { localStorage.setItem('beengo-leads-view', leadV); } catch {} renderLeads(); });
+$('#leadSearch').addEventListener('input', () => renderLeads());
+$('#leads').addEventListener('click', e => { if (e.target.closest('a')) return; const c = e.target.closest('[data-id]'); if (c) openLead(c.dataset.id); });
+$('#leads').addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const c = e.target.closest('[data-id]'); if (c && !e.target.closest('a')) { e.preventDefault(); openLead(c.dataset.id); } });
+
+// ---------- лид в большом окне
+function openLead(id) {
+  openId = id; renderDrawer();
+  const d = $('#ldDrawer'); d.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('on')));
+  document.documentElement.classList.add('ld-lock');
+}
+function closeLead() {
+  const d = $('#ldDrawer'); d.classList.remove('on'); openId = null;
+  document.documentElement.classList.remove('ld-lock');
+  setTimeout(() => { if (!openId) d.hidden = true; }, 260);
+}
+function renderDrawer() {
+  const l = LEADS && LEADS.items.find(x => x.id === openId); if (!l) return closeLead();
+  const c = crmOf(l), list = filtered(), i = list.findIndex(x => x.id === l.id);
+  const rows = [];
+  if (l.program) rows.push(['Программа', l.program]);
+  for (const k of ['education', 'budget', 'languages']) if (l.quiz && l.quiz[k]) rows.push([QZ[k], l.quiz[k]]);
+  if (l.checklist_channel) rows.push(['Чек-лист прислать в', l.checklist_channel === 'telegram' ? 'Телеграм' : 'WhatsApp']);
+  rows.push(['Форма на сайте', l.form_title || FORM_SHORT[l.form] || '']);
+  rows.push(['Версия сайта', l.site_lang === 'en' ? 'Английская' : 'Русская']);
+  const UTM = { utm_source: 'Источник', utm_medium: 'Канал', utm_campaign: 'Кампания', utm_content: 'Объявление', utm_term: 'Ключевое слово' };
+  const src = [];
+  if (l.utm) for (const k in UTM) if (l.utm[k]) src.push([UTM[k], l.utm[k]]);
+  if (l.referrer) { let h = l.referrer; try { h = new URL(l.referrer).host; } catch {} src.push(['Пришёл с сайта', h]); }
+  const acts = links(l).map(([k, h, t, ic]) => `<a class="ld-act ${k}" href="${h}"${k === 'call' ? '' : ' target="_blank" rel="noopener"'}>${ic}<span>${t}</span></a>`).join('');
+  $('#ldPanel').innerHTML = `
+    <header class="ldm-top">
+      <div class="ldm-id">${ill(l, 'big')}<div><h2>${escH(l.name || 'Без имени')}</h2><p>${escH(FORM_SHORT[l.form] || '')} · ${escH(fmtTime(l.created_at))}</p></div></div>
+      <div class="ldm-ctl">
+        <button type="button" class="ldm-ic" data-step="-1" title="Предыдущий"${i <= 0 ? ' disabled' : ''}>${I.up}</button>
+        <button type="button" class="ldm-ic" data-step="1" title="Следующий"${i < 0 || i >= list.length - 1 ? ' disabled' : ''}>${I.down}</button>
+        <button type="button" class="ldm-ic close" data-close title="Закрыть (Esc)">${I.x}</button>
+      </div>
+    </header>
+    <div class="ldm-grid">
+      <div class="ldm-main">
+        <div class="ldm-contact"><small>Контакт</small><b>${escH(contactOf(l))}</b><div class="ldm-acts">${acts}</div></div>
+        <section><h3>Детали</h3><dl>${rows.map(([k, v]) => `<dt>${escH(k)}</dt><dd>${escH(v)}</dd>`).join('')}</dl></section>
+        ${l.message ? `<section><h3>Сообщение</h3><blockquote>${escH(l.message)}</blockquote></section>` : ''}
+        ${src.length ? `<section><h3>Откуда пришёл</h3><dl>${src.map(([k, v]) => `<dt>${escH(k)}</dt><dd>${escH(v)}</dd>`).join('')}</dl></section>` : ''}
+        <section><h3>Заметка менеджера <em id="ldNoteState"></em></h3><textarea id="ldNote" rows="3" placeholder="Например: созвонились, ждёт документы до пятницы">${escH(l.note || '')}</textarea></section>
+      </div>
+      <aside class="ldm-side">
+        <div class="ldm-box">
+          <h3>Статус</h3>
+          <div class="ldm-status" role="radiogroup" aria-label="Статус">${Object.entries(ST).map(([k, v]) => `<button type="button" role="radio" aria-checked="${l.status === k}" data-st="${k}" class="s-${k}${l.status === k ? ' on' : ''}"><b>${v}</b><small>${ST_HINT[k]}</small></button>`).join('')}</div>
+        </div>
+        <div class="ldm-box ldm-crm ${c.k}"><h3>CRM</h3><b>${escH(c.t)}</b><small>${escH(c.d)}</small></div>
+        <div class="ldm-foot">
+          ${l.status === 'done'
+            ? `<div class="ldm-done"><img src="/assets/opt/trophy.webp" alt=""><b>Лид обработан</b></div><button type="button" class="btn" data-st="work">Вернуть в работу</button>`
+            : `<button type="button" class="btn primary ldm-main-btn" data-st="done">${I.check}Отметить обработанным</button>`}
+          <button type="button" class="link ldm-del" data-del>Удалить лид</button>
+        </div>
+      </aside>
+    </div>`;
+}
+async function setLeadStatus(st) {
+  const id = openId;
   try {
-    if (e.target.matches('[data-status]')) { LEADS = await api('POST', '/api/leads/' + card.dataset.id, { status: e.target.value }); setBadge(LEADS.counts.new); renderLeads(); }
-    if (e.target.matches('.lc-note')) { LEADS = await api('POST', '/api/leads/' + card.dataset.id, { note: e.target.value }); toast('Заметка сохранена', 'ok'); }
-  } catch (er) { toast(er.message, 'err'); }
+    LEADS = await api('POST', '/api/leads/' + id, { status: st });
+    setBadge(LEADS.counts.new); renderLeads(); renderDrawer();
+    if (st === 'done') toast('Лид обработан', 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+}
+$('#ldDrawer').addEventListener('click', async e => {
+  if (e.target.closest('[data-close]')) return closeLead();
+  const st = e.target.closest('[data-st]'); if (st) return setLeadStatus(st.dataset.st);
+  const step = e.target.closest('[data-step]');
+  if (step) { const list = filtered(), i = list.findIndex(x => x.id === openId), n = list[i + +step.dataset.step]; if (n) { openId = n.id; renderDrawer(); } return; }
+  if (e.target.closest('[data-del]')) {
+    if ((await askChoice('Удалить лид?', 'Он пропадёт из списка. Если он ещё не ушёл в CRM, туда он тоже не уйдёт.', 'Удалить', 'Отмена')) !== 'ok') return;
+    try { LEADS = await api('DELETE', '/api/leads/' + openId); setBadge(LEADS.counts.new); closeLead(); renderLeads(); toast('Лид удалён', 'ok'); } catch (er) { toast(er.message, 'err'); }
+  }
 });
-$('#leads').addEventListener('click', async e => {
-  const card = e.target.closest('.lead-card'); if (!card || !e.target.closest('[data-del-lead]')) return;
-  if ((await askChoice('Удалить лид?', 'Он пропадёт из списка. Если он ещё не ушёл в CRM, туда он тоже не уйдёт.', 'Удалить', 'Отмена')) !== 'ok') return;
-  try { LEADS = await api('DELETE', '/api/leads/' + card.dataset.id); setBadge(LEADS.counts.new); renderLeads(); } catch (er) { toast(er.message, 'err'); }
+$('#ldDrawer').addEventListener('change', async e => {
+  if (!e.target.matches('#ldNote')) return;
+  const s = $('#ldNoteState'); s.textContent = 'сохраняем…';
+  try { LEADS = await api('POST', '/api/leads/' + openId, { note: e.target.value }); s.textContent = 'сохранено'; renderLeads(); }
+  catch (er) { s.textContent = ''; toast(er.message, 'err'); }
+});
+addEventListener('keydown', e => {
+  if (!openId) return;
+  if (e.key === 'Escape' && !$('#dlg').open) { e.preventDefault(); closeLead(); }
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.target.closest('textarea,input')) {
+    e.preventDefault(); const b = $(`#ldPanel [data-step="${e.key === 'ArrowRight' ? 1 : -1}"]`); if (b && !b.disabled) b.click();
+  }
 });
