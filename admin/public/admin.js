@@ -794,6 +794,7 @@ function renderLeads() {
     const contacts = [
       l.phone ? `<a class="wa" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp ${escH(l.phone)}</a><a href="tel:+${d}">Позвонить</a>` : '',
       l.telegram ? `<a class="tg" href="https://t.me/${escH(l.telegram)}" target="_blank" rel="noopener">Телеграм @${escH(l.telegram)}</a>` : '',
+      !l.telegram && l.phone && l.checklist_channel === 'telegram' ? `<a class="tg" href="https://t.me/+${d}" target="_blank" rel="noopener">Телеграм по номеру</a>` : '',
     ].join('');
     const info = [];
     if (l.checklist_channel) info.push(`<span><b>Чек-лист прислать в:</b> ${l.checklist_channel === 'telegram' ? 'Телеграм' : 'WhatsApp'}</span>`);

@@ -310,7 +310,7 @@ async function initCrm() {
   setInterval(flushCrm, CRM_RETRY_MS).unref();
   flushCrm();
 }
-// защита от спама: не больше 6 заявок с одного адреса за 10 минут и 300 в час со всех
+// защита от спама: не больше 20 заявок с одного адреса за 10 минут (у офиса и мобильных операторов адрес часто общий) и 300 в час со всех
 const leadHits = new Map(); let leadHour = { t: 0, n: 0 };
 function leadLimited(ip) {
   const now = Date.now();
@@ -318,7 +318,7 @@ function leadLimited(ip) {
   if (++leadHour.n > 300) return true;
   const list = (leadHits.get(ip) || []).filter(t => now - t < 600e3); list.push(now); leadHits.set(ip, list);
   if (leadHits.size > 5000) for (const [k, v] of leadHits) if (!v.some(t => now - t < 600e3)) leadHits.delete(k);
-  return list.length > 6;
+  return list.length > 20;
 }
 const cleanUtm = u => { const o = {}; if (u && typeof u === 'object') for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) if (u[k]) o[k] = normT(u[k]).slice(0, 200); return o; };
 // проверка заявки и сборка того, что уйдёт в CRM; возвращает текст ошибки или объект заявки

@@ -143,7 +143,7 @@ const EN={
 'Скачайте наш подробный чек-лист: «Пошаговый план поступления на грант в Китай в 2026/2027 году».':'Download our detailed checklist: “A step-by-step plan for getting a grant in China in 2026/2027”.',
 'Пошаговый план поступления на грант в Китай в 2026/2027 году':'A step-by-step plan for getting a grant in China in 2026/2027',
 'Куда прислать чек-лист?':'Where should we send the checklist?','Куда прислать':'Where to send','Телеграм':'Telegram','Скачать чек-лист бесплатно':'Download the checklist for free','Без спама, только полезный PDF':'No spam, just a useful PDF',
-'ваш_никнейм':'your_username','5–32 символа: латиница, цифры, _':'5–32 characters: Latin letters, digits, _','Код страны':'Country code',
+'ваш_никнейм':'your_username','ник или номер телефона':'username or phone number','5–32 символа: латиница, цифры, _':'5–32 characters: Latin letters, digits, _','Код страны':'Country code',
 'Готово! Отправим в WhatsApp ✓':'Done! We’ll send it to WhatsApp ✓','Готово! Отправим в Телеграм ✓':'Done! We’ll send it to Telegram ✓',
 // FAQ
 'Вопрос-ответ':'FAQ','Отвечаем на самые частые вопросы студентов и родителей.':'Answers to the most common questions from students and parents.',
